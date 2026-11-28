@@ -1,0 +1,9 @@
+# Deny everything, then allow only the three folders the image needs.
+*
+!live_resource_monitor
+!tests
+!tools
+
+# Never send bytecode caches, even inside the allowed folders.
+**/__pycache__
+**/*.pyc

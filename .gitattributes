@@ -1,0 +1,2 @@
+# Vendored third-party files keep their exact bytes: Git must never rewrite their line endings.
+live_resource_monitor/static/vendor/** -text

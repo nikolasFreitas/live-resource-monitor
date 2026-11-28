@@ -1,0 +1,148 @@
+# Testing and verification
+
+Run commands from the project root of a clone. Read "Cautions" before running anything on a PC that someone is
+using.
+
+## Windows tests
+```powershell
+python -m unittest discover -s tests
+python -m unittest discover -s tests -p "test_thresholds.py" -v
+```
+Windows is the full run. On a Windows PC with `nvml.dll` and Node.js, from a terminal that is not elevated,
+nothing should be skipped.
+
+| Module | Covers | What it touches for real | Off Windows |
+|---|---|---|---|
+| `tests/test_thresholds.py` | Limits, file handling, engine, `GuardTest` | Temporary folders | All runs |
+| `tests/test_store_diagnosis.py` | `TtlStore`, lag rules | Nothing | All runs |
+| `tests/test_server.py` | HTTP, library routes, WebSocket, app, replay, address rules | Loopback sockets on free ports, temporary folders, fake collectors | All runs |
+| `tests/test_vendor.py` | The bundled library is unchanged | Reads the three files | All runs |
+| `tests/test_layout_script.py` | `LayoutRegistryTest`: block lists against the markup. `LayoutScriptTest`: [the layout script check](#the-layout-script-check) | The latter runs `node` | `LayoutRegistryTest` runs. **`LayoutScriptTest` needs Node.js: skipped without it**, on any system |
+| `tests/test_demo.py` | Demo data and pings, no-I/O and portable core, bind rules, `hello`, saved limits, `SIGTERM`, page text | Starts demo processes on free ports | One real-collector comparison is skipped (on Windows it reads collectors without pinging) |
+| `tests/test_netmon.py` | Ping statistics, collector logic | `LiveNetmonTests` reads counters and **pings** the default gateway, `1.1.1.1`, `8.8.8.8` and `192.0.2.1` | Whole module skipped |
+| `tests/test_cpu_gpu.py` | CPU and GPU maths and readers | Live CPU reads; live GPU reads if `nvml.dll` exists | CPU classes and `LiveGpuTests` skipped; pure GPU logic runs |
+| `tests/test_find_game_server.py` | Finder logic | Process list, an own UDP socket, local address lookup, runs the script without capture | `LiveWin32Tests`, `CaptureTests` and the not-elevated test skipped |
+
+- A test that needs Windows is skipped elsewhere with a reason that starts `needs Windows:`. The reason for
+  `LayoutScriptTest` is `needs node`. Do not skip or loosen a test because it fails.
+- `LiveGpuTests` is also skipped on Windows without `nvml.dll`; the not-elevated finder test in an elevated
+  terminal.
+- Several tests check timing (GPU stall and hang, replay stall under 50 ms, `net.sample()` under 20 ms, the
+  `SIGTERM` stop under 2 s). On a busy PC, rerun on a quiet one before deciding that code broke.
+- Live network tests need a default route and a router that answers ping.
+
+Syntax check of the page's own script (needs Node.js, a development aid only; no output means it parses):
+```powershell
+$js = "$env:TEMP\lrm-page.js"
+python -c "import pathlib,re,sys; page=pathlib.Path('live_resource_monitor/static/index.html').read_text(encoding='utf-8'); pathlib.Path(sys.argv[1]).write_text(re.search(r'<script>(.*?)</script>', page, re.S).group(1), encoding='utf-8')" $js
+node --check $js
+```
+
+## The layout script check
+`LayoutScriptTest` runs `tests/layout_script_check.js` in node: block limits, what is read and stored, and the
+notice. By hand it prints one line per check:
+```powershell
+node tests/layout_script_check.js live_resource_monitor/static/index.html live_resource_monitor/static/vendor/gridstack/gridstack-all.js
+```
+- It cuts the page script from `// BEGIN layout pure` to the load-time call, plus the one-line helpers `$`,
+  `loadLS` and `saveLS`. Keep those forms; stub there any new page function the layout code calls.
+- It has its own copy of the block lists and expects 21 blocks.
+- Its stub has no real layout, so dragging, drawn sizes and CSS are browser checks. No test runs the rest of the
+  page script.
+
+## Container tests
+Needs Docker with Linux containers. The image holds a copy of the code: **rebuild after every change**.
+```powershell
+docker build -t live-resource-monitor .
+docker run --rm live-resource-monitor python -m unittest discover -s tests
+docker run --rm live-resource-monitor python -m unittest discover -s tests -v
+```
+The runs must end `OK` with no failures or errors. Skips are expected; `-v` shows each reason. The Linux run
+never replaces the Windows run: CPU maths, the `netmon` logic and the Windows queries are not checked there. The
+image has no Node.js, so `LayoutScriptTest` is skipped in it too.
+
+To check the health check and a clean stop without publishing a port:
+```powershell
+docker run -d --name lrm-health live-resource-monitor
+docker inspect --format "{{.State.Health.Status}}" lrm-health
+docker stop lrm-health
+docker inspect --format "{{.State.ExitCode}}" lrm-health
+docker rm lrm-health
+```
+The status starts as `starting` and should turn `healthy` after the first check (about 10 s); repeat the line.
+The exit code should be 0.
+
+## Demo mode for UI checks
+```powershell
+python -m live_resource_monitor --demo --no-browser --port 0
+```
+Open the printed URL; stop with Ctrl+C. Data is made up, nothing is sent and limit edits are not saved. An event
+should appear within 30 s, and at least three metrics should have events within 120 s (`DemoScenarioTest` checks
+this on a simulated clock). Between 73 and 76 s of each 120 s cycle it reports lost pings, so lost marks appear.
+The demo cannot prove anything about real collectors, and it hardly exercises `null` paths
+([limits of the demo](overview.md#demo-mode)).
+
+## Browser checklist
+Use a visible tab. A hidden or background pane slows animation frames and delays events, which looks like a bug
+or a slow page.
+
+| Check | Passes when |
+|---|---|
+| 1536x760 and 1920x950 | In the default layout (Reset first) the toolbar, 12 tiles and 9 panels fit without scrolling (table and footer may be lower), with and without the demo badge |
+| About 1280, 800 and 375 px wide | No sideways page scroll; no clipped or overlapping controls; dialog and popovers stay on screen; at 1280, six tiles per row by default |
+| Light and dark | Switch the emulated system colour scheme: page, canvas, edit outlines and resize marks follow |
+| Console | No errors or CSP violations while running (a stopped server causes expected connection messages) |
+| Network | Requests go only to the monitor's own host and port (page, two library files, WebSocket); **no external request** |
+| Reconnect | Stop the server: `Reconnecting`. Restart on the same port: `Live` without reload, no duplicate samples |
+| Data | `null` shows `-` and breaks lines; lost pings show marks; spikes stay visible in the 60 min window |
+| Layout locked | After a load nothing can be moved or resized, no resize marks show and blocks add no tab stops |
+| Layout editing | Drag by title row or tile, resize down to the minimum; buttons and charts never start a drag; the popover closes; charts stay sharp and the shared cursor stays accurate after a move, also while paused |
+| Layout keyboard | In edit mode Tab reaches blocks with a visible ring; arrows move, Shift+arrows resize, also at minimum size |
+| Layout saved | Changes survive a reload, minimum sizes and very tall blocks too; Reset restores at once; below 1200 px the CSS layout shows without layout buttons; widening restores the saved layout, repeatedly, with one of each block |
+| Layout notice | With `Storage.prototype.setItem` made to throw in the console, the next change shows `Layout not saved` under the buttons without moving the toolbar; Reset clears it |
+| No library | With the two library requests blocked, the CSS layout works, both buttons stay hidden and no script error occurs |
+| CPU threads | One bar per logical processor (8 in the demo) |
+| Controls | Window, refresh, pause, shared cursor by pointer and arrow keys, Escape |
+| Limits | Lines match the config; pins match events; a row click pauses and moves the cursor; invalid input cannot be saved; reset needs two clicks |
+| Sound | With sound on, new events still beep after a limit change; a replay itself is silent |
+| Info | Each button works with mouse, Enter and Space; Escape closes and returns focus |
+| Demo badge | Shown with a demo server, absent with a real one, also after reconnecting between them |
+| Speed (full hour) | `window.liveResourceMonitor.renderNow()` median within goal G8 |
+
+Known and cosmetic: in demo mode with edit mode on, the toolbar wraps to two lines at 1536 px wide. Judge the fit
+with the layout locked.
+
+`window.liveResourceMonitor.layout()` shows what the grid holds. To test a full hour quickly, feed samples in
+ascending time order through `window.liveResourceMonitor.ingest(sample)`. A first sample far older than the held
+ones clears them, as a clock change would. No hook times pointer repaint. A hidden pane can also delay layout
+changes at breakpoints.
+
+## Overhead budget
+The budget is goal G1 in [objectives](objectives.md#goals). No test enforces it. To check it:
+1. Run the real monitor with the default interval and one page open, on a quiet PC.
+2. Over about 5 minutes, divide the process's CPU time by elapsed time times the logical processor count.
+3. Read its working set with a full hour stored (`/healthz` shows `samples`), also while a new client connects.
+4. Check that sample spacing stays near the interval and that no section is unexpectedly `null`.
+
+Say which of these you did not do. Demo mode does not measure the cost of real collectors.
+
+## Cautions
+- Live tests send a few pings. That is expected; say so when you run them.
+- Run no load or stress tests, above all while a game is running.
+- A monitor may already run on port 8765. Use `--port 0` or another free port. Do not stop processes or containers
+  that are not yours.
+- A running monitor reads the page and library files at every request, so saving them changes it at once, while
+  changed Python code needs a restart. If one runs from your folder, edit a copy and replace the file in one step.
+- Running the real monitor without `--config` uses the user's `thresholds.json`: editing limits in that page
+  changes it. Pass `--config` with a temporary path.
+- Never run the finder's capture or elevate on the user's behalf.
+- Set `PYTHONDONTWRITEBYTECODE=1` if the folder should stay free of `__pycache__`.
+
+## Never verified
+- **Live packet capture by `tools/find_game_server.py`.** Only a fake raw socket was used. Whether real packets
+  arrive as parsed, in both directions, is unknown; so is anti-cheat reaction. The firewall note it prints is
+  also unconfirmed.
+- **A real console Ctrl+C.** Only a simulated interrupt was tried.
+- A GPU driver call that truly hangs (only simulated).
+
+Do not report these as working. If you verify one, update this list.

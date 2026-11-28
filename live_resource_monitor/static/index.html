@@ -1,0 +1,3719 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Resource Monitor</title>
+<link rel="stylesheet" href="/vendor/gridstack/gridstack.min.css">
+<style>
+:root {
+  --page: #f9f9f7;
+  --surface: #fcfcfb;
+  --text: #0b0b0b;
+  --text2: #52514e;
+  --muted: #898781;
+  --grid: #e1e0d9;
+  --base: #c3c2b7;
+  --border: rgba(11,11,11,.10);
+  --s1: #2a78d6;
+  --s2: #eb6834;
+  --s3: #1baf7a;
+  --good: #0ca30c;
+  --warn: #fab219;
+  --serious: #ec835a;
+  --crit: #d03b3b;
+  --track: rgba(11,11,11,.06);
+  --focus: #2a78d6;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0d0d0d;
+    --surface: #1a1a19;
+    --text: #f0efec;
+    --text2: #c3c2b7;
+    --muted: #898781;
+    --grid: #2c2c2a;
+    --base: #383835;
+    --border: rgba(255,255,255,.10);
+    --s1: #3987e5;
+    --s2: #d95926;
+    --s3: #199e70;
+    --track: rgba(255,255,255,.07);
+    --focus: #3987e5;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0d0d0d;
+  --surface: #1a1a19;
+  --text: #f0efec;
+  --text2: #c3c2b7;
+  --muted: #898781;
+  --grid: #2c2c2a;
+  --base: #383835;
+  --border: rgba(255,255,255,.10);
+  --s1: #3987e5;
+  --s2: #d95926;
+  --s3: #199e70;
+  --track: rgba(255,255,255,.07);
+  --focus: #3987e5;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--page);
+  color: var(--text);
+  font: 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow-x: hidden;
+  padding: 8px 8px 16px;
+}
+@media (max-width: 699px) { body { padding-left: 16px; padding-right: 16px; } }
+[hidden] { display: none !important; }
+.dim .content { opacity: .45; transition: opacity .2s; }
+button, input {
+  font: inherit; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 5px; padding: 2px 8px; min-height: 26px;
+}
+button { cursor: pointer; white-space: nowrap; }
+button[aria-pressed="true"], button.on { background: var(--s1); color: #fff; border-color: var(--s1); }
+button:focus-visible, input:focus-visible, .chart:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 2px;
+}
+
+/* toolbar: one slim sticky row, wraps when narrow */
+header.toolbar {
+  position: sticky; top: 0; z-index: 5; background: var(--page);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+  min-height: 40px; padding: 6px 0; border-bottom: 1px solid var(--border);
+}
+.tl, .tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.tr { margin-left: auto; }
+.group { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.group > .lbl { color: var(--text2); margin-right: 2px; }
+h1 { font-size: 15px; line-height: 20px; margin: 0; font-weight: 600; white-space: nowrap; }
+/* demo badge: shown only when hello.demo is true; text only, no close button, no extra height at desktop widths */
+.demo-badge { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--warn); color: #0b0b0b; font-size: 12px; font-weight: 700; line-height: 18px; white-space: nowrap; }
+.status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--muted); }
+.st-live .dot { background: var(--good); }
+.st-stalled .dot { background: var(--warn); }
+.st-reconnecting .dot { background: var(--crit); }
+#gameIp { width: 15ch; min-width: 0; }
+.errmsg { color: var(--crit); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; min-width: 0; }
+.errmsg:empty { display: none; }
+
+/* stat strip: small panels with a sparkline along the bottom */
+.stats { display: grid; gap: 8px; grid-template-columns: repeat(12, minmax(0, 1fr)); margin-top: 8px; }
+@media (max-width: 1399px) { .stats { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 999px) { .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 699px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.stat {
+  position: relative; height: 78px; min-width: 0; overflow: hidden;
+  display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 7px;
+}
+.stat .nrow { display: flex; align-items: center; gap: 6px; height: 14px; min-width: 0; font-size: 12px; line-height: 14px; color: var(--text2); }
+.stat .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat .big { height: 24px; font-size: 22px; line-height: 24px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.stat .sub { height: 14px; font-size: 12px; line-height: 14px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.stat .spark { display: block; width: 100%; height: 15px; }
+.stat.crit .big { color: var(--crit); }
+.tag {
+  display: inline-flex; align-items: center; gap: 2px; height: 14px; padding: 0 4px;
+  font-size: 11px; line-height: 12px; color: var(--text); white-space: nowrap; flex: 0 0 auto;
+  border: 1px solid var(--serious); border-radius: 4px;
+}
+.tag.crit { border-color: var(--crit); }
+.tag .ico { color: var(--serious); }
+.tag.crit .ico { color: var(--crit); }
+
+/* panel grid: 12 columns; spans change at 1200 and 700 px */
+.panels { display: grid; gap: 8px; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: 190px; margin-top: 8px; }
+@media (min-height: 950px) { .panels { grid-auto-rows: 240px; } }
+.panel {
+  grid-column: span 12; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px 6px;
+}
+@media (min-width: 700px) and (max-width: 1199px) {
+  .p-lat { grid-column: span 12; }
+  .p-ev, .p-lag { grid-column: span 6; }
+  .p-bw, .p-gpu, .p-cpu, .p-gtemp, .p-gpow, .p-thr { grid-column: span 6; }
+}
+@media (min-width: 1200px) {
+  .p-lat { grid-column: span 6; }
+  .p-ev, .p-lag { grid-column: span 3; }
+  .p-bw, .p-gpu, .p-cpu, .p-gtemp, .p-gpow, .p-thr { grid-column: span 4; }
+}
+.ptitle { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; min-height: 18px; min-width: 0; margin: 0 0 3px; }
+.ptitle h2 { margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text2); }
+.tm { font-size: 11px; line-height: 18px; color: var(--text); font-variant-numeric: tabular-nums; }
+.plot { position: relative; flex: 1 1 auto; min-height: 0; min-width: 0; }
+canvas.chart { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; border-radius: 3px; }
+.legend {
+  display: flex; align-items: center; gap: 2px 12px; height: 16px; margin-top: 2px; min-width: 0;
+  font-size: 11px; line-height: 16px; color: var(--text2); white-space: nowrap; overflow: hidden;
+}
+.legend .li { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.legend .key { display: inline-block; flex: 0 0 12px; width: 12px; height: 2px; }
+.legend .xkey { color: var(--crit); font-weight: 700; }
+.tip {
+  position: absolute; pointer-events: none; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 5px; padding: 4px 7px; font-size: 12px; line-height: 16px;
+  white-space: nowrap; display: none; box-shadow: 0 2px 8px rgba(0,0,0,.12); z-index: 3;
+}
+.tip .row { display: flex; gap: 6px; align-items: center; }
+.tip .row span.key { display: inline-block; width: 12px; height: 2px; }
+.pbody { flex: 1 1 auto; min-height: 0; overflow: auto; }
+
+/* lag check */
+.finding { border-top: 1px solid var(--border); padding: 3px 0; }
+.finding:first-child { border-top: 0; }
+.finding .head {
+  display: flex; align-items: baseline; gap: 6px; min-width: 0;
+  font-size: 13px; line-height: 18px; list-style: none;
+}
+.finding .ico { display: inline-block; width: 1.1em; flex: 0 0 auto; text-align: center; font-weight: 700; }
+.finding .lvl { font-size: 12px; flex: 0 0 auto; }
+.finding .ttl { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.finding .det, .finding .act { font-size: 12px; line-height: 16px; color: var(--text2); margin: 1px 0 0 1.7em; overflow-wrap: anywhere; }
+.finding .act { color: var(--text); }
+details.finding > summary { cursor: pointer; list-style: none; }
+details.finding > summary::-webkit-details-marker { display: none; }
+details.finding > summary::before { content: "\25B8"; color: var(--muted); font-size: 10px; width: 9px; flex: 0 0 9px; }
+details.finding[open] > summary::before { content: "\25BE"; }
+.lvl-bad .ico, .lvl-bad .lvl { color: var(--crit); }
+.lvl-warn .ico, .lvl-warn .lvl { color: var(--serious); }
+.lvl-ok .ico, .lvl-ok .lvl { color: var(--good); }
+.lvl-info .ico, .lvl-info .lvl { color: var(--text2); }
+.empty { color: var(--text2); margin: 0; }
+
+/* threads and throttle chips */
+.threads {
+  position: absolute; left: 0; right: 0; top: 2px; bottom: 0;
+  display: grid; gap: 2px; align-items: end; grid-template-columns: minmax(0, 1fr);
+}
+.threads .bar { position: relative; height: 100%; min-width: 0; background: var(--track); border-radius: 2px; display: flex; align-items: flex-end; }
+.threads .bar > i { display: block; width: 100%; height: 0; background: var(--s1); border-radius: 2px; }
+.threads .bar:hover::after, .threads .bar:focus::after {
+  content: attr(data-tip); position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); padding: 1px 5px;
+  border-radius: 4px; font-size: 11px; white-space: nowrap; margin-bottom: 3px; z-index: 2;
+}
+.chips { display: flex; flex-wrap: wrap; gap: 3px; margin-left: auto; justify-content: flex-end; min-width: 0; }
+.chip { border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; font-size: 11px; line-height: 16px; color: var(--text2); white-space: nowrap; }
+.chip.alert { color: var(--text); border-color: var(--serious); }
+.chip .warnicon { color: var(--serious); margin-right: 2px; }
+
+.offnote { color: var(--text2); font-size: 11px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.offnote[hidden] { display: none; }
+
+/* event list */
+.evlist { display: flex; flex-direction: column; gap: 2px; }
+.evrow {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 2px 8px;
+  width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 4px;
+  padding: 2px 4px; min-height: 22px; font-size: 12px; line-height: 16px; color: var(--text);
+}
+.evrow:hover { background: var(--track); }
+.evrow[aria-pressed="true"] { border-color: var(--focus); background: var(--track); color: var(--text); }
+.evrow.crit[aria-pressed="true"] .lvl { color: var(--crit); }
+.evrow .lvl { color: var(--serious); font-weight: 600; white-space: nowrap; }
+.evrow.crit .lvl { color: var(--crit); }
+.evmore { margin-top: 4px; width: 100%; }
+.evmore[hidden] { display: none; }
+.evrow .lab { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.evrow .when { color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.evrow .dur { color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.evrow .act { color: var(--text); border: 1px solid var(--serious); border-radius: 4px; padding: 0 3px; font-size: 11px; }
+.evrow .sub { grid-column: 2 / 4; color: var(--text2); font-size: 11px; line-height: 14px; }
+
+/* limits editor */
+#limitsDlg {
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+  padding: 0; width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 24px);
+}
+#limitsDlg::backdrop { background: rgba(0,0,0,.35); }
+.dlgform { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; max-height: calc(100vh - 48px); min-height: 0; }
+.dlghead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dlghead h2 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; }
+.dlgform .help { margin: 0; color: var(--text2); font-size: 12px; line-height: 16px; }
+.dlgnote { margin: 0; color: var(--text2); font-size: 12px; line-height: 16px; }
+.dlgnote:empty { display: none; }
+.dlgwrap { overflow: auto; min-height: 0; flex: 1 1 auto; border: 1px solid var(--border); border-radius: 6px; }
+.limtab { width: 100%; min-width: 620px; }
+.limtab th, .limtab td { text-align: left; padding: 3px 6px; vertical-align: top; white-space: normal; }
+.limtab td input[type="text"], .limtab td input[type="number"] { width: 7.5ch; min-width: 0; }
+.limtab .dflt { display: block; color: var(--muted); font-size: 11px; line-height: 14px; }
+.limtab .rowerr { display: block; color: var(--crit); font-size: 11px; line-height: 14px; overflow-wrap: anywhere; }
+.limtab .dir { display: block; color: var(--text2); font-size: 11px; line-height: 14px; }
+.dlgbtns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dlgbtns .grow { flex: 1 1 auto; }
+#limitsSave:disabled { opacity: .5; cursor: default; }
+@media (max-width: 480px) {
+  .limtab { min-width: 0; }
+  .limtab thead { display: none; }
+  .limtab, .limtab tbody, .limtab tr, .limtab td { display: block; width: 100%; }
+  .limtab tr { border-bottom: 1px solid var(--grid); padding: 4px 0; }
+  .limtab td { border: 0; padding: 2px 4px; }
+  .limtab td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; line-height: 14px; color: var(--text2); }
+}
+.stat > .tag { position: absolute; right: 5px; bottom: 3px; background: var(--surface); }
+
+/* info buttons (T11): a 24 px square hit area around a 14 px glyph. Negative margins keep the layout unchanged in a
+   title row; on a stat tile the button is absolutely placed in the corner. Each button is positioned and stacked
+   above the content around it (the static event rows, the chart canvases and the thread bars), so the whole 24 px
+   box takes the click at every width. The square shape (no border radius) keeps the corners of the box clickable. */
+.info {
+  position: relative; z-index: 4;
+  flex: 0 0 auto; box-sizing: border-box; width: 24px; height: 24px; min-width: 0; min-height: 0; padding: 0; margin: -5px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: 0; border-radius: 0; color: var(--text2); cursor: pointer;
+}
+.info:focus-visible { outline-offset: -2px; }
+.info .ig {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; pointer-events: none;
+  width: 14px; height: 14px; border: 1px solid currentColor; border-radius: 50%;
+  font: 700 10px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.info:hover .ig { background: var(--track); }
+.info[aria-expanded="true"] .ig { background: var(--s1); border-color: var(--s1); color: #fff; }
+.stat > .info { position: absolute; top: 2px; right: 2px; margin: 0; }
+
+/* info popover (T11): one element outside the re-rendered parts; placed by placeInfo() */
+.infopop {
+  position: absolute; z-index: 20; left: 0; top: 0; box-sizing: border-box;
+  display: flex; flex-direction: column; min-height: 0;
+  width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 16px);
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.18); font-size: 13px; line-height: 1.35; text-align: left;
+}
+.infohead { display: flex; align-items: flex-start; gap: 8px; flex: 0 0 auto; padding: 10px 12px 4px; }
+.infohead h3 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 14px; line-height: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.infobody { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 12px 10px; }
+.infobody section { margin-top: 6px; }
+.infobody h4 { margin: 0; font-size: 11px; line-height: 14px; font-weight: 600; color: var(--text2); }
+.infobody p { margin: 1px 0 0; overflow-wrap: anywhere; }
+.infobody ul { margin: 1px 0 0; padding-left: 16px; }
+.infobody li { overflow-wrap: anywhere; }
+.infobody .also { margin-top: 5px; }
+.infobody .also-t { font-weight: 600; }
+
+/* data table and footer (below the panels) */
+.tblbox { margin-top: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+.tablewrap { overflow-x: auto; max-width: 100%; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 12px; }
+th, td { text-align: right; padding: 3px 6px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { color: var(--text2); font-weight: 600; }
+th:first-child, td:first-child { text-align: left; }
+details.tbl > summary { cursor: pointer; font-weight: 600; color: var(--text2); font-size: 13px; }
+footer { color: var(--muted); font-size: 12px; margin-top: 8px; overflow-wrap: anywhere; }
+.errmsg { min-height: 0; }
+
+/* layout: the blocks in one GridStack grid at 1200 px and wider (script: layout section). The grid is its own
+   stacking context, so a dragged block passes under the sticky toolbar, not over it. */
+.lrm-grid { margin: 4px -4px -4px; z-index: 0; }   /* a block sits 4 px inside its cells: edges and gaps match the CSS layout */
+.lrm-grid > .grid-stack-item > .grid-stack-item-content { overflow: hidden; }
+.lrm-grid > .grid-stack-item > .stat { height: auto; }
+.lrm-grid > .grid-stack-item > .grid-stack-item-content:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.lrm-grid.lrm-edit > .grid-stack-item > .grid-stack-item-content { outline: 2px dashed var(--focus); outline-offset: 1px; }
+.lrm-grid.lrm-edit > .grid-stack-item > .stat { cursor: move; }
+.lrm-grid.lrm-edit > .grid-stack-item > .panel > .ptitle { cursor: move; }
+.lrm-grid.lrm-edit > .grid-stack-item > .ui-resizable-handle { background-image: none; transform: none; }
+.lrm-grid.lrm-edit > .grid-stack-item > .ui-resizable-se { width: 14px; height: 14px; border-right: 2px solid var(--text2); border-bottom: 2px solid var(--text2); }
+.lrm-grid > .grid-stack-placeholder > .placeholder-content { background: var(--track); border: 2px dashed var(--focus); border-radius: 6px; }
+/* the notice "Layout not saved" sits under the layout buttons: absolute, so it takes no space in the toolbar */
+.layout-group { position: relative; }
+.layout-note {
+  position: absolute; top: 100%; right: 0; margin-top: 4px; z-index: 6; white-space: nowrap;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 2px 6px;
+}
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+</style>
+</head>
+<body>
+<header class="toolbar" id="toolbar">
+  <div class="tl">
+    <h1>Live Resource Monitor</h1>
+    <span class="demo-badge" id="demoBadge" hidden>DEMO DATA: not your PC</span>
+    <span class="status st-reconnecting" id="status"><span class="dot" aria-hidden="true"></span><span id="statusText">Reconnecting</span></span>
+  </div>
+  <div class="tr">
+    <div class="group" role="group" aria-label="Match server">
+      <input id="gameIp" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Match server IPv4 address" placeholder="1.2.3.4" title="Not set. Use your game's network stats, or run tools\find_game_server.py as administrator.">
+      <button type="button" id="gameSet">Set</button>
+      <button type="button" id="gameClear">Clear</button>
+      <span class="errmsg" id="gameErr" role="status"></span>
+    </div>
+    <div class="group" role="group" aria-label="Window">
+      <span class="lbl">Window</span>
+      <button type="button" data-win="60">1 min</button>
+      <button type="button" data-win="300">5 min</button>
+      <button type="button" data-win="900">15 min</button>
+      <button type="button" data-win="3600">60 min</button>
+    </div>
+    <div class="group" role="group" aria-label="Refresh">
+      <span class="lbl">Refresh</span>
+      <span id="refreshBtns" class="group"></span>
+    </div>
+    <div class="group">
+      <button type="button" id="pauseBtn" aria-pressed="false">Pause</button>
+    </div>
+    <div class="group" role="group" aria-label="Limits">
+      <button type="button" id="limLines" aria-pressed="true">Limit lines</button>
+      <button type="button" id="limitsBtn">Limits</button>
+      <label class="lbl" for="soundSel">Sound</label>
+      <select id="soundSel" aria-label="Sound for new limit events">
+        <option value="off">Off</option>
+        <option value="crit">Critical</option>
+        <option value="all">All</option>
+      </select>
+    </div>
+    <div class="group layout-group" role="group" aria-label="Layout">
+      <button type="button" id="layoutEdit" aria-pressed="false" hidden>Edit layout</button>
+      <button type="button" id="layoutReset" hidden>Reset layout</button>
+      <span class="errmsg layout-note" id="layoutNote" role="status"></span>
+    </div>
+  </div>
+</header>
+
+<main class="content">
+  <span id="layoutHelp" class="sr-only">Arrow keys move this block one step; with Shift they resize it.</span>
+  <section class="stats" id="statsSec" aria-label="Current values">
+    <div class="stat" id="tRouter"><button type="button" class="info" data-info="tRouter" aria-label="About Ping to your router" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><div class="nrow"><span class="nm">Router</span></div><div class="big">-</div><div class="sub">-</div><canvas class="spark" aria-hidden="true"></canvas></div>
+    <div class="stat" id="tCf"><button type="button" class="info" data-info="tCf" aria-label="About Cloudflare DNS ping" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><div class="nrow"><span class="nm">1.1.1.1</span></div><div class="big">-</div><div class="sub">-</div><canvas class="spark" aria-hidden="true"></canvas></div>
+    <div class="stat" id="tGoog"><button type="button" class="info" data-info="tGoog" aria-label="About Google DNS ping" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><div class="nrow"><span class="nm">8.8.8.8</span></div><div class="big">-</div><div class="sub">-</div><canvas class="spark" aria-hidden="true"></canvas></div>
+    <div class="stat" id="tGame" title="Not set. Use your game's network stats, or run tools\find_game_server.py as administrator."><button type="button" class="info" data-info="tGame" aria-label="About Game server ping" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><div class="nrow"><span class="nm">Match server</span></div><div class="big">-</div><div class="sub">-</div><canvas class="spark" aria-hidden="true"></canvas></div>
+    <div class="stat" id="tBw"><button type="button" class="info" data-info="tBw" aria-label="About Upload and download" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><div class="nrow"><span class="nm">Down / Up</span></div><div class="big">-</div><div class="sub">-</div><canvas class="spark" aria-hidden="true"></canvas></div>
+    <div class="stat" id="tWifi"><button type="button" class="info" data-info="tWifi" aria-label="About Wi-Fi signal quality" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><div class="nrow"><span class="nm">Wi-Fi</span></div><div class="big">-</div><div class="sub">-</div><canvas class="spark" aria-hidden="true"></canvas></div>
+    <div class="stat" id="tPkt"><button type="button" class="info" data-info="tPkt" aria-label="About Packet errors and resends" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><div class="nrow"><span class="nm">Net errors</span></div><div class="big">-</div><div class="sub">-</div><canvas class="spark" aria-hidden="true"></canvas></div>
+    <div class="stat" id="tGpu"><button type="button" class="info" data-info="tGpu" aria-label="About GPU load tile" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><div class="nrow"><span class="nm">GPU</span></div><div class="big">-</div><div class="sub">-</div><canvas class="spark" aria-hidden="true"></canvas></div>
+    <div class="stat" id="tGtemp"><button type="button" class="info" data-info="tGtemp" aria-label="About GPU temperature" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><div class="nrow"><span class="nm">GPU temp</span></div><div class="big">-</div><div class="sub">-</div><canvas class="spark" aria-hidden="true"></canvas></div>
+    <div class="stat" id="tVram"><button type="button" class="info" data-info="tVram" aria-label="About Video memory (VRAM)" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><div class="nrow"><span class="nm">VRAM</span><span class="tag" hidden><span class="ico" aria-hidden="true">&#9650;</span> high</span></div><div class="big">-</div><div class="sub">-</div><canvas class="spark" aria-hidden="true"></canvas></div>
+    <div class="stat" id="tCpu"><button type="button" class="info" data-info="tCpu" aria-label="About CPU busy" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><div class="nrow"><span class="nm">CPU</span></div><div class="big">-</div><div class="sub">-</div><canvas class="spark" aria-hidden="true"></canvas></div>
+    <div class="stat" id="tRam"><button type="button" class="info" data-info="tRam" aria-label="About Memory (RAM) in use" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><div class="nrow"><span class="nm">RAM</span><span class="tag" hidden><span class="ico" aria-hidden="true">&#9650;</span> high</span></div><div class="big">-</div><div class="sub">-</div><canvas class="spark" aria-hidden="true"></canvas></div>
+  </section>
+
+  <section class="panels" id="panelsSec" aria-label="Charts">
+    <section class="panel p-lat" aria-labelledby="latH">
+      <div class="ptitle"><h2 id="latH">Latency (ms)</h2><button type="button" class="info" data-info="latency" aria-label="About Latency chart (ping)" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><span class="tm" id="tmLat" hidden></span></div>
+      <div class="plot" id="boxLat"><canvas class="chart" id="cLat" tabindex="0" role="img" aria-label="Latency chart"></canvas><div class="tip"></div></div>
+      <div class="legend" id="legLat"></div>
+    </section>
+
+    <section class="panel p-ev" id="events" aria-labelledby="evH">
+      <div class="ptitle"><h2 id="evH">Events (<span id="evCount">0</span>)</h2><button type="button" class="info" data-info="events" aria-label="About Event log" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><span class="chips" role="group" aria-label="Event filter"><button type="button" id="evAll" aria-pressed="true">All</button><button type="button" id="evCrit" aria-pressed="false">Critical</button></span></div>
+      <div class="pbody" id="evList"><p class="empty" id="evEmpty">No limits crossed in the last hour.</p></div>
+    </section>
+
+    <section class="panel p-lag" id="findings" aria-labelledby="lagH">
+      <div class="ptitle"><h2 id="lagH">Lag check</h2><button type="button" class="info" data-info="lagcheck" aria-label="About Automatic lag summary" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button></div>
+      <div class="pbody" id="findList"><p class="empty" id="findingsEmpty">Waiting for data.</p></div>
+    </section>
+
+    <section class="panel p-bw" aria-labelledby="bwH">
+      <div class="ptitle"><h2 id="bwH">Bandwidth (Mbps)</h2><button type="button" class="info" data-info="bandwidth" aria-label="About Traffic speed now" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><span class="tm" id="tmBw" hidden></span></div>
+      <div class="plot" id="boxBw"><canvas class="chart" id="cBw" tabindex="0" role="img" aria-label="Bandwidth chart"></canvas><div class="tip"></div></div>
+      <div class="legend" id="legBw"></div>
+    </section>
+
+    <section class="panel p-gpu" aria-labelledby="gpuH">
+      <div class="ptitle"><h2 id="gpuH">GPU load and VRAM (%)</h2><button type="button" class="info" data-info="gpuload" aria-label="About GPU load" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><span class="tm" id="tmGpu" hidden></span><span class="chips" id="throttle" aria-label="Throttle reasons"></span><button type="button" class="info" data-info="throttle" aria-label="About Why the GPU slows" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button></div>
+      <div class="plot" id="boxGpu"><canvas class="chart" id="cGpu" tabindex="0" role="img" aria-label="GPU load chart"></canvas><div class="tip"></div></div>
+      <div class="legend" id="legGpu"></div>
+    </section>
+
+    <section class="panel p-cpu" aria-labelledby="cpuH">
+      <div class="ptitle"><h2 id="cpuH">CPU load and RAM (%)</h2><button type="button" class="info" data-info="cpuload" aria-label="About CPU and RAM chart" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><span class="tm" id="tmCpu" hidden></span></div>
+      <div class="plot" id="boxCpu"><canvas class="chart" id="cCpu" tabindex="0" role="img" aria-label="CPU chart"></canvas><div class="tip"></div></div>
+      <div class="legend" id="legCpu"></div>
+    </section>
+
+    <section class="panel p-gtemp" aria-labelledby="gtempH">
+      <div class="ptitle"><h2 id="gtempH">GPU temperature (&deg;C)</h2><button type="button" class="info" data-info="gputemp" aria-label="About GPU heat and slowdown" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><span class="tm" id="tmGtemp" hidden></span></div>
+      <div class="plot" id="boxGtemp"><canvas class="chart" id="cGtemp" tabindex="0" role="img" aria-label="GPU temperature chart"></canvas><div class="tip"></div></div>
+      <div class="legend" id="legGtemp"></div>
+    </section>
+
+    <section class="panel p-gpow" aria-labelledby="gpowH">
+      <div class="ptitle"><h2 id="gpowH">GPU power (W)</h2><button type="button" class="info" data-info="gpupower" aria-label="About GPU power and cap" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><span class="tm" id="tmGpow" hidden></span></div>
+      <div class="plot" id="boxGpow"><canvas class="chart" id="cGpow" tabindex="0" role="img" aria-label="GPU power chart"></canvas><div class="tip"></div></div>
+      <div class="legend" id="legGpow"></div>
+    </section>
+
+    <section class="panel p-thr" aria-labelledby="thrH">
+      <div class="ptitle"><h2 id="thrH">CPU threads</h2><button type="button" class="info" data-info="cputhreads" aria-label="About Per-thread CPU panel" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button></div>
+      <div class="plot"><div class="threads" id="threads"></div></div>
+    </section>
+  </section>
+
+  <section class="tblbox" id="tblBox">
+    <details class="tbl" id="tblDetails">
+      <summary>Recent samples (newest 30)</summary>
+      <div class="tablewrap" id="tblWrap"></div>
+    </details>
+  </section>
+
+  <footer id="footer">-</footer>
+</main>
+
+<dialog id="limitsDlg" aria-labelledby="limitsH">
+  <form method="dialog" class="dlgform" id="limitsForm">
+    <div class="dlghead"><h2 id="limitsH">Limits</h2><button type="button" id="limitsX" aria-label="Close">Close</button></div>
+    <p class="help">Warning and critical limits. <b>Hold (s)</b> is how long a value must stay past the limit before an event starts. <b>Clear margin</b> is how far the value must come back under the limit before the event ends. Defaults are shown beside each field.</p>
+    <p class="dlgnote" id="limitsNote" role="status"></p>
+    <div class="dlgwrap"><table class="limtab" id="limitsTab"><thead><tr><th scope="col">Metric</th><th scope="col">On</th><th scope="col">Warning</th><th scope="col">Critical</th><th scope="col">Hold (s)</th><th scope="col">Clear margin</th></tr></thead><tbody id="limitsBody"></tbody></table></div>
+    <p class="errmsg" id="limitsErr" role="alert"></p>
+    <div class="dlgbtns">
+      <button type="button" id="limitsReset">Reset to defaults</button>
+      <span class="grow"></span>
+      <button type="button" id="limitsCancel">Cancel</button>
+      <button type="button" id="limitsSave" disabled>Save</button>
+    </div>
+  </form>
+</dialog>
+<div id="infoPop" class="infopop" role="dialog" aria-labelledby="infoTitle" tabindex="-1" hidden>
+  <div class="infohead"><h3 id="infoTitle"></h3><button type="button" id="infoClose">Close</button></div>
+  <div class="infobody" id="infoBody"></div>
+</div>
+<script src="/vendor/gridstack/gridstack-all.js"></script>
+<script>
+(function () {
+'use strict';
+
+// ---------------------------------------------------------------- state and helpers
+var TTL_DEFAULT_S = 3600;
+var REFRESH = [250, 500, 1000];
+var STALL_MS = 3000;
+var CLOCK_STEP_MS = 5000;
+var S = {
+  samples: [],          // ordered by t (server time), each a whole sample object
+  ttlS: TTL_DEFAULT_S,
+  intervalMs: 500,
+  spacingMs: 500,
+  gameIp: null,
+  winS: 300,
+  paused: false,
+  connected: false,
+  lastSampleAt: 0,      // browser clock (performance.now) of the last data message
+  diagnosis: [],
+  hello: null,
+  dirty: true,
+  status: '',
+  shown: { router: null, cf: null, goog: null, game: null }, // last non-null RTT per target
+  ws: null,
+  retryMs: 500,
+  retryTimer: 0,
+  tableOpen: false,
+  cursorT: null,        // shared crosshair time (ms, server time); null when there is no crosshair
+  cursorSrc: null       // the chart that the pointer or keyboard is on (only it shows a tooltip)
+};
+var THEME = { grid: '#e1e0d9', base: '#c3c2b7', muted: '#898781', crit: '#d03b3b', s1: '#2a78d6', warn: '#fab219', text: '#0b0b0b', surface: '#fcfcfb' };
+// Limits: the server's settings and events, the editor and the sound. Per-viewer choices live in localStorage.
+var LIM = {
+  cfg: null, meta: null, defaults: null, warning: null,   // from hello.thresholds, then thresholds messages
+  lines: true, sound: 'off',                              // remembered per viewer
+  events: [], byId: {}, known: {}, rowEls: {}, filter: 'all', selId: null,
+  beepAt: -1e9, beeps: 0, audio: null,
+  saving: false, resetArmed: false, rowsStale: true, inputs: {}, lastChanges: {},
+  pruneAt: -Infinity,      // sample time of the last TTL check
+  chartEv: {},             // canvas id -> this chart's events (rebuildDerived)
+  tagLv: {},               // stat key -> 'warn' | 'crit' for open events (rebuildDerived)
+  changedNotice: false,    // the settings changed on the server while the dialog had edits
+  showCount: 60            // event rows in the DOM: 60, then "Show older events" adds 60 (EV_MAX_ROWS at most)
+};
+var LS_KEY = { lines: 'live-resource-monitor.limitLines', sound: 'live-resource-monitor.sound' };
+var E = null;           // element cache, filled by init()
+var LAST_RENDER_MS = 0;
+
+function $(id) { return document.getElementById(id); }
+function nowMs() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+function isNum(v) { return typeof v === 'number' && isFinite(v); }
+function numOrNull(v) { return isNum(v) ? v : null; }
+function fmt(v, digits) {
+  if (!isNum(v)) return '-';
+  return v.toFixed(digits === undefined ? 1 : digits);
+}
+function fmtN(v, digits) { return isNum(v) ? v.toFixed(digits) : '-'; }
+function setText(el, text) {
+  if (el && el.textContent !== text) el.textContent = text;
+}
+function clampNum(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+function timeLabel(t) {
+  var d = new Date(t);
+  return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+}
+function tOf(s) { return s.t; }
+function readVar(name) {
+  var v = getComputedStyle(document.documentElement).getPropertyValue(name);
+  return (v && v.trim()) || '#2a78d6';
+}
+// Theme colours are read from the style once per theme change (THEME.stale is set by the colour-scheme
+// listener), never per render or per draw. themeColor() returns the cached value.
+var THEME_VARS = ['--grid', '--base', '--muted', '--crit', '--s1', '--s2', '--s3', '--warn', '--text', '--surface'];
+function readTheme() {
+  var i;
+  THEME.vars = {};
+  for (i = 0; i < THEME_VARS.length; i++) THEME.vars[THEME_VARS[i]] = readVar(THEME_VARS[i]);
+  THEME.grid = THEME.vars['--grid'];
+  THEME.base = THEME.vars['--base'];
+  THEME.muted = THEME.vars['--muted'];
+  THEME.crit = THEME.vars['--crit'];
+  THEME.s1 = THEME.vars['--s1'];
+  THEME.warn = THEME.vars['--warn'];
+  THEME.text = THEME.vars['--text'];
+  THEME.surface = THEME.vars['--surface'];
+  THEME.stale = false;
+}
+function themeColor(name) {
+  return THEME.vars && hasKey(THEME.vars, name) ? THEME.vars[name] : readVar(name);
+}
+// Width of a label text in the 11 px label font, measured once per text (the font never changes).
+var LABEL_W = {}, LABEL_W_COUNT = 0;
+function labelWidth(ctx, text) {
+  var w = LABEL_W[text];
+  if (w === undefined) {
+    w = ctx.measureText(text).width;
+    if (LABEL_W_COUNT > 400) { LABEL_W = {}; LABEL_W_COUNT = 0; }
+    LABEL_W[text] = w;
+    LABEL_W_COUNT++;
+  }
+  return w;
+}
+
+// localStorage in try/catch: a blocked or full store is not an error
+function loadLS(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
+function saveLS(key, value) { try { window.localStorage.setItem(key, value); } catch (e) { /* not remembered */ } }
+
+// First index whose key is >= t. arr must be ordered by key.
+function lowerBound(arr, t, key) {
+  var lo = 0, hi = arr.length, mid;
+  while (lo < hi) {
+    mid = (lo + hi) >> 1;
+    if (key(arr[mid]) < t) lo = mid + 1; else hi = mid;
+  }
+  return lo;
+}
+
+// ---------------------------------------------------------------- client data and TTL
+// TTL: drop samples older than newest.t - ttl_s * 1000 (server time).
+function ttlTrim() {
+  var arr = S.samples, cutoff, k;
+  if (!arr.length) return;
+  cutoff = arr[arr.length - 1].t - S.ttlS * 1000;
+  if (arr[0].t >= cutoff) return;
+  k = lowerBound(arr, cutoff, tOf);
+  if (k > 0) arr.splice(0, k);
+}
+
+// The one ingest path for sample messages (and the test hook).
+// A sample up to CLOCK_STEP_MS older than the newest is ignored. Further back, the clock has moved
+// backwards: held samples at or after it are dropped and this sample is kept.
+function ingest(sample) {
+  var arr = S.samples, last, k;
+  if (!sample || !isNum(sample.t)) return false;
+  S.lastSampleAt = nowMs();                              // the message arrived, kept or not
+  last = arr.length ? arr[arr.length - 1] : null;
+  if (last && sample.t < last.t) {
+    if (last.t - sample.t <= CLOCK_STEP_MS) return false;
+    k = lowerBound(arr, sample.t, tOf);
+    arr.length = k;
+    last = arr.length ? arr[arr.length - 1] : null;
+  }
+  if (last && sample.t === last.t) arr[arr.length - 1] = sample;
+  else arr.push(sample);
+  ttlTrim();
+  S.dirty = true;
+  return true;
+}
+
+// The history message replaces the whole buffer, so a reconnect never duplicates samples.
+function setHistory(list) {
+  var out = [], i, s, last = null;
+  if (!Array.isArray(list)) list = [];
+  for (i = 0; i < list.length; i++) {
+    s = list[i];
+    if (!s || !isNum(s.t)) continue;
+    last = out.length ? out[out.length - 1] : null;
+    if (last && s.t < last.t) {
+      if (last.t - s.t <= CLOCK_STEP_MS) continue;     // small step back: ignored, as in ingest
+      out.length = lowerBound(out, s.t, tOf);          // clock moved back: drop what is at or after it
+      last = out.length ? out[out.length - 1] : null;
+    }
+    if (last && s.t === last.t) { out[out.length - 1] = s; continue; }
+    out.push(s);
+  }
+  S.samples = out;
+  ttlTrim();
+  S.lastSampleAt = nowMs();
+  S.dirty = true;
+}
+
+function latestSample() { return S.samples.length ? S.samples[S.samples.length - 1] : null; }
+
+function currentStatus() {
+  if (!S.connected) return 'Reconnecting';
+  if (nowMs() - S.lastSampleAt > STALL_MS) return 'Stalled';
+  return 'Live';
+}
+
+// ---------------------------------------------------------------- bucketing (pure)
+// Core of bucketMax. Writes into out (length n) the max of the finite values per equal bucket of
+// [t0, t1). nulls (optional, length n) is set to 1 for each bucket holding an explicit null sample.
+function bucketCore(items, lo, hi, t0, t1, n, timeOf, valOf, out, nulls) {
+  var i, b, t, v, span = t1 - t0;
+  for (i = 0; i < n; i++) { out[i] = null; if (nulls) nulls[i] = 0; }
+  if (!(span > 0) || !(n > 0)) return out;
+  for (i = lo; i < hi; i++) {
+    t = timeOf(items[i]);
+    if (!(t >= t0 && t < t1)) continue;
+    b = Math.floor((t - t0) * n / span);
+    if (b < 0) b = 0; else if (b >= n) b = n - 1;
+    v = valOf(items[i]);
+    if (isNum(v)) {
+      if (out[b] === null || v > out[b]) out[b] = v;
+    } else if (nulls) {
+      nulls[b] = 1;
+    }
+  }
+  return out;
+}
+
+// bucketMax(points, t0, t1, n): points is [[t, v|null], ...] sorted by t.
+// Returns an array of length n with the max non-null value of each equal bucket of [t0, t1),
+// or null for an empty or all-null bucket. Spikes survive because the maximum is kept.
+function bucketMax(points, t0, t1, n) {
+  var out = new Array(n > 0 ? n : 0);
+  return bucketCore(points, 0, points.length, t0, t1, n,
+    function (p) { return p[0]; }, function (p) { return p[1]; }, out, null);
+}
+
+// ---------------------------------------------------------------- axes (pure)
+function niceStep(x) {
+  if (!(x > 0)) return 1;
+  var mag = Math.pow(10, Math.floor(Math.log(x) / Math.LN10));
+  var r = x / mag;
+  var s = r <= 1 ? 1 : (r <= 2 ? 2 : (r <= 2.5 ? 2.5 : (r <= 5 ? 5 : 10)));
+  return s * mag;
+}
+// Top of the y axis and tick step: 3 or 4 ticks (0 included), always at least minTop.
+function scaleTop(maxV, minTop) {
+  var base = Math.max(minTop, maxV > 0 ? maxV : 0);
+  var step = niceStep(base / 3);
+  var top = Math.ceil(base / step - 1e-9) * step;
+  if (!(top > 0)) top = step > 0 ? step : 1;
+  return { top: top, step: step };
+}
+// Decimal places needed to show multiples of step exactly (2.5 -> 1, 0.25 -> 2, 50 -> 0).
+function tickDigits(step) {
+  var s = step, d = 0;
+  while (Math.abs(s - Math.round(s)) > 1e-9 && d < 6) { s *= 10; d++; }
+  return d;
+}
+function tickLabel(v, step) { return v.toFixed(tickDigits(step)); }
+
+// Footer span text: seconds under a minute, whole minutes after.
+function spanLabel(spanMs, ttlS) {
+  var ttlMin = Math.round(ttlS / 60), ms = spanMs > 0 ? spanMs : 0;
+  if (ms < 60000) return Math.floor(ms / 1000) + ' s of ' + ttlMin + ' min';
+  return Math.floor(ms / 60000) + ' min of ' + ttlMin;
+}
+
+// Axis tick step per window (ms of local clock time) and whether labels show seconds.
+function tickStepFor(winS) {
+  if (winS <= 60) return { stepMs: 15000, withSeconds: true };
+  if (winS <= 300) return { stepMs: 60000, withSeconds: false };
+  if (winS <= 900) return { stepMs: 180000, withSeconds: false };
+  return { stepMs: 600000, withSeconds: false };
+}
+
+// Offset of local time from UTC at instant t, in ms (local clock = t + offset).
+function localOffsetMs(t) { return -new Date(t).getTimezoneOffset() * 60000; }
+
+// Instants in [t0, t1) whose LOCAL clock time is a whole multiple of stepMs (counted from local midnight).
+function axisTicks(t0, t1, stepMs) {
+  var out = [], off0, L, T, guard = 0;
+  if (!(stepMs > 0) || !(t1 > t0)) return out;
+  off0 = localOffsetMs(t0);
+  L = Math.ceil((t0 + off0) / stepMs) * stepMs;
+  while (guard++ < 10000) {
+    T = L - localOffsetMs(L - off0);
+    if (T >= t1) break;
+    if (T >= t0) out.push(T);
+    L += stepMs;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- line runs (pure)
+// Splits a bucket array into runs of connected points. A break comes from an empty stretch longer than
+// gapLimit ms, or from an explicit null sample (nulls[i] set). Returns [[x0,y0,x1,y1,...], ...].
+function buildRuns(buf, nulls, n, d, gapLimit, xf, yf) {
+  var runs = [], cur = null, lastIdx = -1, pendingBreak = false, i, v;
+  for (i = 0; i < n; i++) {
+    v = buf[i];
+    if (v === null) { if (nulls && nulls[i]) pendingBreak = true; continue; }
+    if (lastIdx >= 0 && (pendingBreak || (i - lastIdx - 1) * d > gapLimit)) cur = null;
+    if (!cur) { cur = []; runs.push(cur); }
+    cur.push(xf(i), yf(v));
+    lastIdx = i;
+    pendingBreak = false;
+  }
+  return runs;
+}
+
+// Strokes the runs (lw px) and, when fill is set, a 10% area down to the bottom edge.
+function drawRuns(ctx, runs, bottom, color, fill, lw) {
+  var r, k, p;
+  if (fill) {
+    ctx.globalAlpha = 0.1;
+    ctx.fillStyle = color;
+    for (r = 0; r < runs.length; r++) {
+      p = runs[r];
+      if (p.length < 4) continue;
+      ctx.beginPath();
+      ctx.moveTo(p[0], bottom);
+      for (k = 0; k < p.length; k += 2) ctx.lineTo(p[k], p[k + 1]);
+      ctx.lineTo(p[p.length - 2], bottom);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lw;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (r = 0; r < runs.length; r++) {
+    p = runs[r];
+    ctx.moveTo(p[0], p[1]);
+    for (k = 2; k < p.length; k += 2) ctx.lineTo(p[k], p[k + 1]);
+  }
+  ctx.stroke();
+}
+
+// ---------------------------------------------------------------- sample lookup (pure)
+// First index k of arr (sorted by .t) whose t is at or after T.
+function firstAtOrAfter(arr, T) {
+  var lo = 0, hi = arr.length, mid;
+  while (lo < hi) {
+    mid = (lo + hi) >> 1;
+    if (arr[mid].t < T) lo = mid + 1; else hi = mid;
+  }
+  return lo;
+}
+
+// Typical sample spacing near the newest samples: the median of up to 9 recent gaps, never below the
+// current interval and never above 2.5 s. Line breaks use 2.5 of these, so history recorded at another
+// interval (for example 1 s) still draws as a line.
+function dataSpacingMs(arr, intervalMs) {
+  var base = isNum(intervalMs) && intervalMs > 0 ? intervalMs : 1000, diffs = [], i, d;
+  for (i = arr.length - 1; i >= 1 && diffs.length < 9; i--) {
+    d = arr[i].t - arr[i - 1].t;
+    if (d > 0) diffs.push(d);
+  }
+  if (!diffs.length) return Math.min(2500, base);
+  diffs.sort(function (a, b) { return a - b; });
+  return Math.min(2500, Math.max(base, diffs[diffs.length >> 1]));
+}
+
+// Value of one series at cursor time T, read from the samples. Returns a number, or null for "-".
+//  bucketVal: the bucket holding T (null when that bucket has no value). A value there is used as is,
+//             so a downsampled spike reads the same as the line drawn.
+//  arr:       samples sorted by .t. getV(sample): the series value, null when missing or null.
+//  intervalMs: the current sample interval. bucketMs: the bucket duration.
+// Otherwise the nearest non-null sample is used if it is within tol, where spacing = the larger of the
+// current interval and the spacing of the samples next to T (capped at 2.5 s), tol = max(bucketMs,
+// 1.25 spacing) and gap = 2.5 spacing. "-" when nothing is that close, when T lies in a real gap (the
+// values found on either side are more than a gap apart, or the data stops before T), or when an
+// explicit null sample is nearer than any value.
+function valueAtTime(T, bucketVal, arr, getV, intervalMs, bucketMs) {
+  var count = arr.length, j, k, nb1, nb2, spacing, tol, gap, B = 10000, L = -1, R = -1, nb = -1, dL, dR, dVal;
+  if (isNum(bucketVal)) return bucketVal;
+  if (!count || !isNum(T)) return null;
+  j = firstAtOrAfter(arr, T);
+  nb1 = j >= 2 ? arr[j - 1].t - arr[j - 2].t : 0;
+  nb2 = j + 1 < count ? arr[j + 1].t - arr[j].t : 0;
+  spacing = Math.min(2500, Math.max(isNum(intervalMs) ? intervalMs : 0, nb1, nb2));
+  if (!(spacing > 0)) spacing = 1000;
+  tol = Math.max(isNum(bucketMs) ? bucketMs : 0, 1.25 * spacing);
+  gap = 2.5 * spacing;
+  // nearest non-null value on each side, searched up to B ms away
+  for (k = j - 1; k >= 0 && T - arr[k].t <= B; k--) {
+    if (isNum(getV(arr[k]))) { L = k; break; }
+  }
+  for (k = j; k < count && arr[k].t - T <= B; k++) {
+    if (isNum(getV(arr[k]))) { R = k; break; }
+  }
+  if (L < 0 && R < 0) return null;
+  // the sample nearest to T, of any kind
+  if (j - 1 >= 0 && j < count) nb = (T - arr[j - 1].t <= arr[j].t - T) ? j - 1 : j;
+  else if (j - 1 >= 0) nb = j - 1;
+  else nb = j;
+  dL = L >= 0 ? T - arr[L].t : Infinity;
+  dR = R >= 0 ? arr[R].t - T : Infinity;
+  dVal = Math.min(dL, dR);
+  if (!isNum(getV(arr[nb])) && Math.abs(T - arr[nb].t) < dVal) return null;   // explicit null nearer than any value
+  if (L >= 0 && R >= 0) {
+    if (arr[R].t - arr[L].t > gap) return null;          // real gap around T
+  } else if (L >= 0) {
+    if (T < arr[count - 1].t) return null;               // data stops after T: gap
+  } else if (T > arr[0].t) {
+    return null;                                          // data starts before T: gap
+  }
+  if (dVal > tol) return null;                           // nothing close enough
+  return getV(arr[dL <= dR ? L : R]);
+}
+
+// ---- limits pure BEGIN (no DOM; unit-checked with node)
+var LIM_SHORT = {
+  ping_router: 'router', ping_internet: 'internet', ping_game: 'match', jitter_internet: 'jitter',
+  loss_internet: 'loss', loss_game: 'loss match', up_mbps: 'upload', down_mbps: 'download', gpu_drop: 'GPU floor',
+  vram_pct: 'VRAM', cpu_total: 'CPU', ram_pct: 'RAM', gpu_temp: 'GPU temp'
+};
+// metrics drawn as limit lines on each chart (keyed by canvas id)
+var CHART_METRICS = {
+  cLat: ['ping_internet', 'ping_router', 'ping_game'], cBw: ['up_mbps', 'down_mbps'],
+  cGpu: ['vram_pct', 'gpu_drop'], cCpu: ['cpu_total', 'ram_pct'], cGtemp: ['gpu_temp']
+};
+var LINE_NEEDS_SERIES = { ping_game: 'game' };      // a line only while that series is shown
+var TAG_METRICS = {                                 // stat tiles that show a tag while a metric has an open event
+  router: ['ping_router'], cf: ['ping_internet', 'jitter_internet', 'loss_internet'],
+  goog: ['ping_internet', 'jitter_internet', 'loss_internet'], game: ['ping_game', 'loss_game'],
+  bw: ['up_mbps', 'down_mbps'], wifi: ['wifi_signal'], gpu: ['gpu_drop'], gtemp: ['gpu_temp'],
+  vram: ['vram_pct'], cpu: ['cpu_total', 'dpc_pct'], ram: ['ram_pct']
+};
+var LIMIT_FIELDS = ['enabled', 'warn', 'crit', 'for_s', 'clear_margin'];
+var DIR_WORD = { above: 'above', below: 'below', drop: 'drops under' };
+var EV_MAX_ROWS = 200;      // event rows kept in the DOM
+var PIN_RADIUS = 10;        // pins closer than this merge; a pin is hit within this distance (20 px area)
+var LINE_LABEL_H = 12;      // height of a limit line label, px
+var BEEP_GAP_MS = 5000;     // at most one beep per this long
+var BEEP_DUR_S = 0.28;
+
+function fmtV(v) { return isNum(v) ? String(Math.round(v * 100) / 100) : '-'; }
+function fmtDur(ms) {
+  var s = Math.round(ms / 1000);
+  if (s < 60) return s + ' s';
+  return Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+}
+function levelWord(level) { return level === 'crit' ? 'Critical' : 'Warning'; }
+function levelIcon(level) { return level === 'crit' ? '◆' : '▲'; }   // diamond / triangle
+function hasKey(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+
+// An event as the server sends it, with the fields the page uses.
+function evValid(ev) {
+  return !!ev && typeof ev === 'object' && isNum(ev.id) && typeof ev.metric === 'string' &&
+    (ev.level === 'warn' || ev.level === 'crit') && isNum(ev.start) && isNum(ev.peak) && isNum(ev.peak_t) &&
+    (ev.end === null || isNum(ev.end));
+}
+function copyEv(ev) {
+  var o = {}, k;
+  for (k in ev) if (hasKey(ev, k)) o[k] = ev[k];
+  return o;
+}
+function evOrder(a, b) { return (a.start - b.start) || (a.id - b.id); }
+
+// Insert or update by id (reset replaces everything). Returns a new array, oldest start first.
+function evMerge(list, incoming, reset) {
+  var byId = {}, out = [], i, k;
+  if (!reset) for (i = 0; i < list.length; i++) byId[list[i].id] = list[i];
+  for (i = 0; i < incoming.length; i++) if (evValid(incoming[i])) byId[incoming[i].id] = copyEv(incoming[i]);
+  for (k in byId) if (hasKey(byId, k)) out.push(byId[k]);
+  out.sort(evOrder);
+  return out;
+}
+// Drop events whose end (or, when open, nothing) is older than the TTL relative to the newest sample.
+function evTrim(list, nowT, ttlS) {
+  var limit = ttlS * 1000, out = [], i, ev;
+  for (i = 0; i < list.length; i++) {
+    ev = list[i];
+    if (ev.end === null || Math.abs(nowT - ev.end) <= limit) out.push(ev);
+  }
+  return out;
+}
+// The event a pin or row stands for: a critical one first, then the latest start.
+function pinBest(byId, ids) {
+  var best = null, i, ev;
+  for (i = 0; i < ids.length; i++) {
+    ev = byId[ids[i]];
+    if (!ev) continue;
+    if (!best || (ev.level === 'crit' && best.level !== 'crit') ||
+        (ev.level === best.level && ev.start > best.start)) best = ev;
+  }
+  return best ? best.id : null;
+}
+// Pins whose centres lie within radius px of each other become one (the first pin's position, any critical wins).
+function clusterPins(raw, radius) {
+  var sorted = raw.slice().sort(function (a, b) { return (a.x - b.x) || (a.ids[0] - b.ids[0]); });
+  var out = [], i, j, p, c, placed, dx, dy, r2 = radius * radius;
+  for (i = 0; i < sorted.length; i++) {
+    p = sorted[i];
+    placed = null;
+    // clusters are kept in x order, so only the ones within radius in x can be close enough
+    for (j = out.length - 1; j >= 0 && p.x - out[j].x <= radius; j--) {
+      c = out[j];
+      dx = c.x - p.x;
+      dy = c.y - p.y;
+      if (dx * dx + dy * dy <= r2) { placed = c; break; }
+    }
+    if (placed) {
+      placed.ids = placed.ids.concat(p.ids);
+      if (p.level === 'crit') placed.level = 'crit';
+    } else {
+      out.push({ x: p.x, y: p.y, level: p.level, ids: p.ids.slice() });
+    }
+  }
+  return out;
+}
+// Tops of label boxes of height h for lines sorted by y (line y px): each sits above its line, no two overlap,
+// and all stay inside [top, bottom]. The caller keeps the count within (bottom - top) / h.
+function placeLabels(lines, top, bottom, h) {
+  var n = lines.length, tops = [], i, prev = -1e9;
+  for (i = 0; i < n; i++) {
+    tops.push(Math.max(lines[i].y - h, prev));
+    prev = tops[i] + h;
+  }
+  if (n && tops[n - 1] + h > bottom) {
+    tops[n - 1] = bottom - h;
+    for (i = n - 2; i >= 0; i--) if (tops[i] + h > tops[i + 1]) tops[i] = tops[i + 1] - h;
+  }
+  return tops;
+}
+// Y scale for an auto-scaled chart. A limit line grows the top only if it is at most 2 times the data maximum.
+// Returns the top, the tick step and ticks, and for each limit value whether it is on the scale.
+function scaleWithLines(maxV, minTop, values) {
+  var data = isNum(maxV) && maxV > 0 ? maxV : 0, inc = data, i, sc, drawn = [], ticks = [], k;
+  for (i = 0; i < values.length; i++) if (values[i] <= 2 * data && values[i] > inc) inc = values[i];
+  sc = scaleTop(inc, minTop);
+  for (i = 0; i < values.length; i++) drawn.push(values[i] <= sc.top + 1e-9);
+  for (k = 0; k * sc.step <= sc.top + 1e-9; k++) ticks.push(k * sc.step);
+  return { top: sc.top, step: sc.step, ticks: ticks, drawn: drawn };
+}
+// The limit lines of one chart from the settings. Enabled metrics only; warning and (if set) critical.
+function limitLinesFor(canvasId, cfgMetrics, seriesOn) {
+  var mids = CHART_METRICS[canvasId] || [], out = [], i, mid, cfg, need;
+  if (!cfgMetrics) return out;
+  for (i = 0; i < mids.length; i++) {
+    mid = mids[i];
+    cfg = cfgMetrics[mid];
+    if (!cfg || !cfg.enabled) continue;
+    need = LINE_NEEDS_SERIES[mid];
+    if (need && !seriesOn[need]) continue;
+    if (isNum(cfg.warn)) out.push({ mid: mid, level: 'warn', value: cfg.warn, text: (LIM_SHORT[mid] || mid) + ' warn ' + fmtV(cfg.warn) });
+    if (isNum(cfg.crit)) out.push({ mid: mid, level: 'crit', value: cfg.crit, text: (LIM_SHORT[mid] || mid) + ' crit ' + fmtV(cfg.crit) });
+  }
+  return out;
+}
+// Which new events make a sound for the chosen mode.
+function soundWants(mode, level) { return mode === 'all' || (mode === 'crit' && level === 'crit'); }
+function beepAllowed(nowMs, lastMs) { return nowMs - lastMs >= BEEP_GAP_MS; }
+// Changed fields only: {mid: {field: value}}. Compares the parsed form values with the server's settings.
+function diffLimits(cfgMetrics, fieldsByMid) {
+  var out = {}, mid, f, cur, k, ch;
+  for (mid in fieldsByMid) {
+    if (!hasKey(fieldsByMid, mid)) continue;
+    f = fieldsByMid[mid];
+    cur = cfgMetrics[mid] || {};
+    ch = null;
+    for (k = 0; k < LIMIT_FIELDS.length; k++) {
+      if (f[LIMIT_FIELDS[k]] !== cur[LIMIT_FIELDS[k]]) {
+        ch = ch || {};
+        ch[LIMIT_FIELDS[k]] = f[LIMIT_FIELDS[k]];
+      }
+    }
+    if (ch) out[mid] = ch;
+  }
+  return out;
+}
+// Messages for one row, with the server's rules. f values: a number, null (empty) or 'bad' (not a number).
+function limitErrors(meta, f) {
+  var out = [], unit = meta.unit ? ' ' + meta.unit : '', rng = ' from ' + meta.min + ' to ' + meta.max + unit;
+  var span = meta.max - meta.min;
+  if (f.warn === null) out.push('Warning is required.');
+  else if (f.warn === 'bad') out.push('Warning must be a number.');
+  else if (f.warn < meta.min || f.warn > meta.max) out.push('Warning must be' + rng + '.');
+  if (f.crit === 'bad') out.push('Critical must be a number, or empty for none.');
+  else if (f.crit !== null && (f.crit < meta.min || f.crit > meta.max)) out.push('Critical must be' + rng + ', or empty for none.');
+  if (f.for_s === 'bad' || f.for_s < 0 || f.for_s > 60) out.push('Hold must be from 0 to 60 seconds.');
+  if (f.clear_margin === 'bad' || f.clear_margin < 0 || f.clear_margin > span) {
+    out.push('Clear margin must be from 0 to ' + span + unit + '.');
+  }
+  if (typeof f.warn === 'number' && typeof f.crit === 'number') {
+    if (meta.direction === 'above' && !(f.crit > f.warn)) out.push('For an above limit, critical must be greater than warning, or empty.');
+    if (meta.direction === 'below' && !(f.crit < f.warn)) out.push('For a below limit, critical must be less than warning, or empty.');
+  }
+  if (meta.direction === 'drop' && f.crit !== null) out.push('A drop limit has no critical value. Leave it empty.');
+  return out;
+}
+// ---- limits pure END
+
+// ---------------------------------------------------------------- shared crosshair
+var CHARTS = [];
+var ML = 32, MR = 8, MT = 6, MB = 16;   // plot margins in CSS px (left, right, top, bottom)
+
+// One cursor time for every time chart. Paints each chart from its own cache: no bucket work.
+function setCursor(T, src) {
+  var k;
+  if (T === S.cursorT && src === S.cursorSrc) return;
+  S.cursorT = T;
+  S.cursorSrc = T === null ? null : src;
+  for (k = 0; k < CHARTS.length; k++) if (CHARTS[k].cache) CHARTS[k].paint();
+}
+
+// ---------------------------------------------------------------- chart object
+// o: { canvas, box, legend, tm, mode ('pct'|'auto'), minTop, unit, decimals, fill, lost, series: [{key,label,color,get,onlyIfData}] }
+// The static part (grid, labels, lines) is drawn once per data render into a layer canvas; pointer moves
+// only copy the layer and draw the crosshair, dots, legend values and tooltip.
+function makeChart(o) {
+  var c = {
+    o: o,
+    canvas: $(o.canvas),
+    box: $(o.box),
+    legend: $(o.legend),
+    tm: $(o.tm),
+    tip: null,
+    w: 0, h: 0, dpr: 1,
+    cache: null,
+    msg: 'No data yet',
+    needLayer: true,
+    legendSig: '',
+    legItems: [],
+    layer: document.createElement('canvas')
+  };
+  c.tip = c.box.querySelector('.tip');
+  // "off scale" note for limit lines that do not fit the auto scale, in the panel title row
+  c.offEl = document.createElement('span');
+  c.offEl.className = 'offnote';
+  c.offEl.hidden = true;
+  c.box.parentNode.querySelector('.ptitle').appendChild(c.offEl);
+  c.hoverPin = null;     // the pin cluster under the pointer, if any
+  c.rect = { left: 0, top: 0 };   // canvas position on the page, refreshed by measure() (no reads on pointer moves)
+  c.tipOn = false;       // the tooltip is shown (display block) by this chart
+  c.ctx = c.canvas.getContext('2d');
+  c.lctx = c.layer.getContext('2d');
+
+  c.resize = function () {
+    var w = Math.max(1, Math.floor(c.box.clientWidth));
+    var h = Math.max(1, Math.floor(c.box.clientHeight));
+    var dpr = window.devicePixelRatio || 1;
+    if (w === c.w && h === c.h && dpr === c.dpr) return false;
+    c.w = w; c.h = h; c.dpr = dpr;
+    c.canvas.width = Math.round(w * dpr);
+    c.canvas.height = Math.round(h * dpr);
+    c.layer.width = c.canvas.width;
+    c.layer.height = c.canvas.height;
+    c.needLayer = true;
+    return true;
+  };
+
+  // Reads the canvas's position on the page. Called at the start of a render and on scroll, never on a
+  // pointer move, so the pointer path reads no layout.
+  c.refreshRect = function () {
+    var r = c.canvas.getBoundingClientRect();
+    c.rect = { left: r.left, top: r.top };
+  };
+  // Sizes and position for this render: all reads, done before any DOM write of the render.
+  c.measure = function () {
+    c.refreshRect();
+    c.resize();
+  };
+
+  c.xOf = function (i) { return ML + (i + 0.5) / c.cache.n * (c.w - ML - MR); };
+  c.yOf = function (v) { return MT + (c.h - MT - MB) * (1 - v / c.cache.top); };
+  c.timeX = function (T) { var cc = c.cache; return ML + (T - cc.t0) / (cc.t1 - cc.t0) * (c.w - ML - MR); };
+  c.idxAt = function (T) { var cc = c.cache; return clampNum(Math.floor((T - cc.t0) / cc.d), 0, cc.n - 1); };
+
+  // static layer: grid, y ticks, time labels, lines, lost marks (CSS px, dpr applied here)
+  c.drawLayer = function () {
+    var cc = c.cache, L = c.lctx, pw, ph, bottom, i, j, sr, x, y, ax, al, aw, lastRight, axisT, span2;
+    c.needLayer = false;
+    L.setTransform(c.dpr, 0, 0, c.dpr, 0, 0);
+    L.clearRect(0, 0, c.w, c.h);
+    if (!cc) return;
+    pw = c.w - ML - MR; ph = c.h - MT - MB; bottom = MT + ph;
+    L.font = '11px system-ui, sans-serif';
+    L.lineWidth = 1;
+    L.textAlign = 'right';
+    L.textBaseline = 'middle';
+    for (i = 0; i < cc.ticks.length; i++) {
+      y = Math.round(c.yOf(cc.ticks[i])) + 0.5;
+      L.strokeStyle = i === 0 ? THEME.base : THEME.grid;
+      L.beginPath(); L.moveTo(ML, y); L.lineTo(ML + pw, y); L.stroke();
+      L.fillStyle = THEME.muted;
+      L.fillText(tickLabel(cc.ticks[i], cc.step), ML - 5, y);
+    }
+    // time-of-day labels on round local times; a label that would overlap the previous one, or leave the canvas, is dropped
+    L.textAlign = 'center';
+    L.textBaseline = 'top';
+    L.fillStyle = THEME.muted;
+    axisT = axisTicks(cc.t0, cc.t1, cc.axis.stepMs); span2 = cc.t1 - cc.t0; lastRight = -1e9;
+    for (i = 0; i < axisT.length; i++) {
+      ax = ML + (axisT[i] - cc.t0) / span2 * pw;
+      al = timeLabel(axisT[i]);
+      if (!cc.axis.withSeconds) al = al.slice(0, 5);
+      aw = labelWidth(L, al);
+      if (ax - aw / 2 < lastRight + 8) continue;
+      if (ax - aw / 2 < 0 || ax + aw / 2 > c.w) continue;
+      L.fillText(al, ax, bottom + 3);
+      lastRight = ax + aw / 2;
+    }
+    for (j = 0; j < cc.series.length; j++) {
+      sr = cc.series[j];
+      if (!sr.visible) continue;
+      drawRuns(L, buildRuns(sr.buf, sr.nulls, cc.n, cc.d, cc.gapLimit, c.xOf, c.yOf), bottom,
+        sr.color, !!(c.o.fill && cc.series.length === 1), 1.5);
+    }
+    // limit lines: 1 px dashed, one path and one stroke per style (warning 6 4, critical 2 3)
+    if (cc.lines.length) {
+      var drawnLines = [], items = [], cap, tops, li, ln, lw, lx, lab, pass;
+      L.lineWidth = 1;
+      for (pass = 0; pass < 2; pass++) {
+        L.strokeStyle = pass === 0 ? THEME.warn : THEME.crit;
+        L.setLineDash(pass === 0 ? [6, 4] : [2, 3]);
+        L.beginPath();
+        for (li = 0; li < cc.lines.length; li++) {
+          ln = cc.lines[li];
+          if (!ln.drawn || (ln.level === 'crit') !== (pass === 1)) continue;
+          ln.y = c.yOf(ln.value);
+          y = Math.round(ln.y) + 0.5;
+          L.moveTo(ML, y);
+          L.lineTo(ML + pw, y);
+        }
+        L.stroke();
+      }
+      L.setLineDash([]);
+      for (li = 0; li < cc.lines.length; li++) if (cc.lines[li].drawn) drawnLines.push(cc.lines[li]);
+      drawnLines.sort(function (a, b) { return a.y - b.y; });
+      cap = Math.max(1, Math.floor((bottom - MT) / LINE_LABEL_H));
+      for (li = 0; li < drawnLines.length && li < cap; li++) {
+        if (drawnLines.length > cap && li === cap - 1) {
+          items.push({ y: drawnLines[li].y, text: '+' + (drawnLines.length - cap + 1) + ' more limits' });
+          break;
+        }
+        items.push({ y: drawnLines[li].y, text: drawnLines[li].text });
+      }
+      tops = placeLabels(items, MT, bottom, LINE_LABEL_H);
+      L.font = '11px system-ui, sans-serif';
+      // labels at the left end, each on an opaque surface backing so lines and data do not show through
+      L.textAlign = 'left';
+      L.textBaseline = 'top';
+      for (li = 0; li < items.length; li++) {
+        lab = items[li].text;
+        lw = labelWidth(L, lab) + 6;
+        lx = ML + 2;
+        L.fillStyle = THEME.surface;
+        L.fillRect(lx, tops[li], lw, LINE_LABEL_H);
+        L.fillStyle = THEME.text;
+        L.fillText(lab, lx + 3, tops[li] + 1);
+      }
+      L.textAlign = 'center';
+    }
+    // event bars and pins go last in the layer, so they sit above the limit labels
+    c.drawMarks(L, cc);
+    if (cc.lost) {
+      L.strokeStyle = THEME.crit;
+      L.lineWidth = 1.5;
+      L.beginPath();
+      for (i = 0; i < cc.n; i++) {
+        if (cc.lost[i] === null) continue;
+        x = c.xOf(i); y = bottom - 6;
+        L.moveTo(x - 3, y - 3); L.lineTo(x + 3, y + 3);
+        L.moveTo(x + 3, y - 3); L.lineTo(x - 3, y + 3);
+      }
+      L.stroke();
+    }
+  };
+
+  // full repaint of the visible canvas from the layer plus the crosshair (no bucket work)
+  c.paint = function () {
+    var cc = c.cache, ctx = c.ctx, T = S.cursorT, pw, ph, x, idx, j, sr, v;
+    // no c.resize() here: sizes are read by measure() at the start of each render, never on a paint
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, c.canvas.width, c.canvas.height);
+    if (!cc) {
+      ctx.setTransform(c.dpr, 0, 0, c.dpr, 0, 0);
+      ctx.fillStyle = THEME.muted;
+      ctx.font = '13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(c.msg, c.w / 2, c.h / 2);
+      c.hideTip();
+      return;
+    }
+    if (c.needLayer) c.drawLayer();
+    ctx.drawImage(c.layer, 0, 0);
+    ctx.setTransform(c.dpr, 0, 0, c.dpr, 0, 0);
+    if (T === null || T < cc.t0 || T > cc.t1) {
+      if (c.hoverPin) c.showPinTip(c.hoverPin); else c.hideTip();
+      c.updateLegend(null);
+      return;
+    }
+    pw = c.w - ML - MR; ph = c.h - MT - MB;
+    idx = c.idxAt(T);
+    x = c.timeX(T);
+    ctx.strokeStyle = THEME.base;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(x) + 0.5, MT);
+    ctx.lineTo(Math.round(x) + 0.5, MT + ph);
+    ctx.stroke();
+    // the value at T for each series (same lookup for dots, legends and tooltip)
+    for (j = 0; j < cc.series.length; j++) {
+      sr = cc.series[j];
+      sr.cur = null;
+      if (!sr.visible) continue;
+      v = valueAtTime(T, sr.buf[idx], S.samples, sr.spec.get, S.intervalMs, cc.d);
+      sr.cur = v;
+      if (v !== null) {
+        ctx.fillStyle = sr.color;
+        ctx.beginPath();
+        ctx.arc(x, c.yOf(v), 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    c.updateLegend(T);
+    if (c.hoverPin) c.showPinTip(c.hoverPin);
+    else if (S.cursorSrc === c) c.showTip(T, idx, x);
+    else c.hideTip();
+  };
+
+  // pins and bars for the events of this chart's metrics that overlap the window (set on each render)
+  // Once per render, from this chart's own event group (LIM.chartEv, rebuilt only when events change).
+  c.computePins = function (cc, nowT) {
+    var raw = [], bars = [], evs = LIM.chartEv[c.o.canvas] || [], i, ev, end, x0, x1, ph, last, lastWarn = null, lastCrit = null;
+    ph = c.h - MT - MB;
+    for (i = 0; i < evs.length; i++) {
+      ev = evs[i];
+      end = ev.end === null ? nowT : ev.end;
+      if (ev.start > cc.t1 || end < cc.t0) continue;
+      x0 = c.timeX(Math.max(ev.start, cc.t0));
+      x1 = Math.max(c.timeX(Math.min(end, cc.t1)), x0 + 1);
+      // events come oldest first: bars of one level that touch are merged into one rectangle
+      last = ev.level === 'crit' ? lastCrit : lastWarn;
+      if (last && x0 <= last.x1) {
+        if (x1 > last.x1) last.x1 = x1;
+      } else {
+        last = { x0: x0, x1: x1, level: ev.level };
+        bars.push(last);
+        if (ev.level === 'crit') lastCrit = last; else lastWarn = last;
+      }
+      if (ev.peak_t >= cc.t0 && ev.peak_t <= cc.t1) {
+        raw.push({ x: c.timeX(ev.peak_t), y: clampNum(c.yOf(ev.peak), MT + 5, MT + ph - 5), level: ev.level, ids: [ev.id] });
+      }
+    }
+    cc.bars = bars;
+    cc.pins = clusterPins(raw, PIN_RADIUS);
+  };
+
+  // the status bar along the top edge, then the pins (triangle warning, diamond critical)
+  // Drawn into the static layer (CSS px; the layer's transform is set by drawLayer). Bars: one rectangle
+  // each. Warning triangles and critical diamonds: one path and one fill/stroke per shape kind, so any
+  // number of pins costs a few canvas calls. Pointer moves never draw these again.
+  c.drawMarks = function (ctx, cc) {
+    var k, b, p, s = 6, pass, hasCount = false, selected = [];
+    if (!cc || !cc.pins) return;
+    for (k = 0; k < cc.bars.length; k++) {
+      b = cc.bars[k];
+      ctx.fillStyle = b.level === 'crit' ? THEME.crit : THEME.warn;
+      ctx.fillRect(b.x0, MT, b.x1 - b.x0, 3);
+    }
+    for (pass = 0; pass < 2; pass++) {
+      ctx.beginPath();
+      for (k = 0; k < cc.pins.length; k++) {
+        p = cc.pins[k];
+        if ((p.level === 'crit') !== (pass === 1)) continue;
+        if (p.ids.length > 1) hasCount = true;
+        if (LIM.selId !== null && p.ids.indexOf(LIM.selId) >= 0) selected.push(p);
+        if (pass === 1) {
+          ctx.moveTo(p.x, p.y - s); ctx.lineTo(p.x + s, p.y); ctx.lineTo(p.x, p.y + s); ctx.lineTo(p.x - s, p.y);
+        } else {
+          ctx.moveTo(p.x, p.y - s); ctx.lineTo(p.x + s, p.y + s * 0.8); ctx.lineTo(p.x - s, p.y + s * 0.8);
+        }
+        ctx.closePath();
+      }
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = THEME.surface;
+      ctx.stroke();
+      ctx.fillStyle = pass === 1 ? THEME.crit : THEME.warn;
+      ctx.fill();
+    }
+    if (hasCount) {
+      ctx.fillStyle = THEME.text;
+      ctx.font = 'bold 10px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      for (k = 0; k < cc.pins.length; k++) {
+        p = cc.pins[k];
+        if (p.ids.length > 1) ctx.fillText(String(p.ids.length), p.x + s + 1, p.y - 1);
+      }
+    }
+    if (selected.length) {
+      ctx.strokeStyle = THEME.text;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (k = 0; k < selected.length; k++) { ctx.moveTo(selected[k].x + 9, selected[k].y); ctx.arc(selected[k].x, selected[k].y, 9, 0, Math.PI * 2); }
+      ctx.stroke();
+    }
+  };
+
+  // the pin cluster within PIN_RADIUS of a CSS px point, or null
+  c.pinAt = function (x, y) {
+    var cc = c.cache, best = null, bd = PIN_RADIUS * PIN_RADIUS, k, p, dx, dy, d;
+    if (!cc || !cc.pins) return null;
+    for (k = 0; k < cc.pins.length; k++) {
+      p = cc.pins[k];
+      dx = p.x - x;
+      dy = p.y - y;
+      d = dx * dx + dy * dy;
+      if (d <= bd) { best = p; bd = d; }
+    }
+    return best;
+  };
+
+  // pin tooltip: level and metric, peak against the limit, time, and how long it lasted
+  c.showPinTip = function (cl) {
+    var tip = c.tip, cc = c.cache, ev, lines, i, div, left, tw, id;
+    if (!tip || !cc) return;
+    id = pinBest(LIM.byId, cl.ids);
+    ev = id === null ? null : LIM.byId[id];
+    if (!ev) { c.hideTip(); return; }
+    while (tip.firstChild) tip.removeChild(tip.firstChild);
+    lines = [
+      levelWord(ev.level) + ' · ' + ev.label,
+      'peak ' + fmtV(ev.peak) + ' ' + ev.unit + ' (limit ' + fmtV(ev.limit) + ' ' + ev.unit + ')',
+      timeLabel(ev.start),
+      ev.end === null ? 'still active' : 'lasted ' + Math.round((ev.end - ev.start) / 1000) + ' s'
+    ];
+    if (cl.ids.length > 1) lines.push('+' + (cl.ids.length - 1) + ' more here');
+    for (i = 0; i < lines.length; i++) {
+      div = document.createElement('div');
+      div.textContent = lines[i];
+      if (i === 0) div.style.fontWeight = '600';
+      tip.appendChild(div);
+    }
+    c.placeTip(tip, cl.x);
+  };
+
+  // the off-scale note: lines that are not drawn because they do not fit the auto scale
+  c.setOff = function (cc) {
+    var offs = [], k;
+    if (LIM.lines) for (k = 0; k < cc.lines.length; k++) if (!cc.lines[k].drawn) offs.push(cc.lines[k].text);
+    setText(c.offEl, offs.length ? '▲ off scale: ' + offs.join(', ') : '');
+    c.offEl.hidden = offs.length === 0;
+  };
+  // the full list of this chart's limit lines goes in the panel's title, so merged or cut labels stay readable
+  c.setFullTitle = function (cc) {
+    var names = cc.lines.map(function (l) { return l.text + (l.drawn ? '' : ' (off scale)'); });
+    var sig = names.join('; ');
+    if (sig === c.titleSig || !c.box.parentNode) return;
+    c.titleSig = sig;
+    c.box.parentNode.setAttribute('title', names.length ? 'Limit lines: ' + sig : '');
+  };
+
+  c.render = function (newest, lo) {
+    var samples = S.samples, specs = c.o.series, pw, n, d, t1, t0, cc, i, j, sp, sr, buf, nulls, maxV, vis, sc, k, lostBuf, any;
+    if (!newest) { c.cache = null; c.msg = 'No data yet'; c.paint(); return; }
+    c.msg = '';
+    pw = Math.max(10, c.w - ML - MR);
+    n = Math.max(8, Math.floor(pw / 1.5));          // about 1.5 px per bucket
+    d = S.winS * 1000 / n;                           // bucket duration in ms
+    t1 = Math.ceil(newest.t / d) * d;                // edges sit on multiples of d: no shimmer
+    t0 = t1 - n * d;
+    cc = {
+      n: n, t0: t0, t1: t1, d: d, gapLimit: 2.5 * S.spacingMs, series: [], lost: null, lines: [], bars: [], pins: [],
+      top: 100, step: 50, ticks: [0, 50, 100], axis: tickStepFor(S.winS)
+    };
+    maxV = 0;
+    for (i = 0; i < specs.length; i++) {
+      sp = specs[i];
+      buf = new Array(n);
+      nulls = new Array(n);
+      bucketCore(samples, lo, samples.length, t0, t1, n, tOf, sp.get, buf, nulls);
+      vis = !sp.onlyIfData;
+      sr = { spec: sp, buf: buf, nulls: nulls, visible: false, color: themeColor(sp.color), max: null, last: null, cur: null };
+      for (j = 0; j < n; j++) {
+        if (buf[j] !== null) {
+          vis = true;
+          if (sr.max === null || buf[j] > sr.max) sr.max = buf[j];
+          sr.last = buf[j];
+        }
+      }
+      sr.visible = vis;
+      if (vis && sr.max !== null && sr.max > maxV) maxV = sr.max;
+      cc.series.push(sr);
+    }
+    // limit lines for this chart (settings from the server); on auto-scaled charts they can grow the top
+    var seenOn = {}, limVals = [], lj;
+    for (j = 0; j < cc.series.length; j++) seenOn[cc.series[j].spec.key] = cc.series[j].visible;
+    cc.lines = limitLinesFor(c.o.canvas, LIM.cfg ? LIM.cfg.metrics : null, seenOn);
+    for (lj = 0; lj < cc.lines.length; lj++) limVals.push(cc.lines[lj].value);
+    if (c.o.mode !== 'pct') {
+      sc = scaleWithLines(maxV, c.o.minTop || 0, limVals);
+      cc.top = sc.top;
+      cc.step = sc.step;
+      cc.ticks = sc.ticks;
+      for (lj = 0; lj < cc.lines.length; lj++) cc.lines[lj].drawn = LIM.lines && sc.drawn[lj];
+    } else {
+      for (lj = 0; lj < cc.lines.length; lj++) cc.lines[lj].drawn = LIM.lines && cc.lines[lj].value <= 100;
+    }
+    if (c.o.lost) {
+      lostBuf = new Array(n);
+      bucketCore(samples, lo, samples.length, t0, t1, n, tOf, c.o.lost, lostBuf, null);
+      any = false;
+      for (j = 0; j < n; j++) if (lostBuf[j] !== null) { any = true; break; }
+      cc.lost = any ? lostBuf : null;
+    }
+    c.cache = cc;
+    c.setOff(cc);
+    c.setFullTitle(cc);
+    c.computePins(cc, newest.t);
+    c.syncLegend(cc);
+    c.needLayer = true;
+    c.drawLayer();
+    c.paint();
+  };
+
+  // legend: one line per visible series (swatch, name, value, max), plus the lost-ping key
+  c.syncLegend = function (cc) {
+    var vis = [], i, sig, it, sw, tx, key, hasX, lbl = c.legend;
+    for (i = 0; i < cc.series.length; i++) if (cc.series[i].visible) vis.push(cc.series[i]);
+    hasX = !!cc.lost;
+    sig = vis.map(function (s) { return s.spec.key; }).join('|') + (hasX ? '+x' : '');
+    if (sig === c.legendSig) {
+      // same entries: keep the nodes, point them at this render's series and colours
+      for (i = 0; i < c.legItems.length; i++) {
+        c.legItems[i].sr = vis[i];
+        c.legItems[i].sw.style.background = vis[i].color;
+      }
+      return;
+    }
+    c.legendSig = sig;
+    c.legItems = [];
+    while (lbl.firstChild) lbl.removeChild(lbl.firstChild);
+    for (i = 0; i < vis.length; i++) {
+      it = document.createElement('span');
+      it.className = 'li';
+      sw = document.createElement('span');
+      sw.className = 'key';
+      sw.style.background = vis[i].color;
+      tx = document.createElement('span');
+      it.appendChild(sw);
+      it.appendChild(tx);
+      lbl.appendChild(it);
+      c.legItems.push({ sr: vis[i], el: tx, sw: sw });
+    }
+    if (hasX) {
+      it = document.createElement('span');
+      it.className = 'li';
+      key = document.createElement('span');
+      key.className = 'xkey';
+      key.textContent = 'x';
+      it.appendChild(key);
+      it.appendChild(document.createTextNode('lost ping'));
+      lbl.appendChild(it);
+    }
+  };
+
+  // values now (T null) or at the shared cursor time T (sr.cur, set by paint)
+  c.updateLegend = function (T) {
+    var cc = c.cache, single = c.o.series.length === 1, unit = c.o.unit ? ' ' + c.o.unit : '';
+    var k, it, sr, v, s, mx, txt;
+    if (c.tm) {
+      if (c.tm.hidden !== (T === null)) c.tm.hidden = T === null;
+      setText(c.tm, T === null ? '' : 'at ' + timeLabel(T));
+    }
+    if (!cc) return;
+    for (k = 0; k < c.legItems.length; k++) {
+      it = c.legItems[k];
+      sr = it.sr;
+      v = T === null ? sr.last : sr.cur;
+      mx = fmtN(sr.max, c.o.decimals);
+      if (single) {
+        txt = (T === null ? 'now ' : '') + fmtN(v, c.o.decimals) + ' · max ' + mx;
+      } else {
+        s = isNum(v) ? fmtN(v, c.o.decimals) + unit : '-';
+        txt = sr.spec.label + ' ' + s + ' · max ' + mx;
+      }
+      setText(it.el, txt);
+    }
+  };
+
+  c.showTip = function (T, idx, x) {
+    var tip = c.tip, cc = c.cache, j, sr, v, row, sw, lab, val, tw, left;
+    if (!tip || !cc) return;
+    while (tip.firstChild) tip.removeChild(tip.firstChild);
+    var head = document.createElement('div');
+    head.textContent = timeLabel(T);
+    head.style.fontWeight = '600';
+    tip.appendChild(head);
+    for (j = 0; j < cc.series.length; j++) {
+      sr = cc.series[j];
+      if (!sr.visible) continue;
+      v = sr.cur;
+      row = document.createElement('div');
+      row.className = 'row';
+      sw = document.createElement('span');
+      sw.className = 'key';
+      sw.style.background = sr.color;
+      lab = document.createElement('span');
+      lab.textContent = sr.spec.label + ': ';
+      val = document.createElement('span');
+      val.style.fontWeight = '600';
+      val.textContent = v === null ? '-' : fmtN(v, c.o.decimals) + (c.o.unit ? ' ' + c.o.unit : '');
+      row.appendChild(sw);
+      row.appendChild(lab);
+      row.appendChild(val);
+      tip.appendChild(row);
+    }
+    if (cc.lost && cc.lost[idx] !== null) {
+      row = document.createElement('div');
+      row.className = 'row';
+      row.textContent = 'x lost ping';
+      tip.appendChild(row);
+    }
+    c.placeTip(tip, x);
+  };
+
+  // Places the tooltip beside the cursor without reading any layout: it opens to the right of the cursor in
+  // the left half of the plot and to the left of it in the right half, so no width is needed.
+  c.placeTip = function (tip, x) {
+    if (!c.tipOn) {
+      tip.style.display = 'block';
+      tip.style.top = (MT + 2) + 'px';
+      c.tipOn = true;
+    }
+    if (x < c.w * 0.5) {
+      tip.style.right = 'auto';
+      tip.style.left = (x + 10) + 'px';
+    } else {
+      tip.style.left = 'auto';
+      tip.style.right = (c.w - x + 10) + 'px';
+    }
+  };
+
+  c.hideTip = function () {
+    if (c.tip && c.tipOn) { c.tip.style.display = 'none'; c.tipOn = false; }
+  };
+
+  // pointer: the plot area maps x to one shared time; leaving the plot clears everywhere
+  // a pin under the pointer shows its tooltip; a click on it selects its event
+  c.canvas.addEventListener('pointermove', function (e) {
+    var cc = c.cache, x, y, pw, pin, changed;
+    if (!cc) return;
+    // the cached position (set by measure() and on scroll): no layout read on a pointer move
+    x = e.clientX - c.rect.left;
+    y = e.clientY - c.rect.top;
+    pw = c.w - ML - MR;
+    pin = c.pinAt(x, y);
+    changed = pin !== c.hoverPin;
+    c.hoverPin = pin;
+    if (changed) c.canvas.style.cursor = pin ? 'pointer' : '';
+    if (x < ML || x > ML + pw) { setCursor(null, null); if (changed) c.paint(); return; }
+    setCursor(cc.t0 + (x - ML) / pw * (cc.t1 - cc.t0), c);
+    if (changed) c.paint();
+  });
+  c.canvas.addEventListener('pointerleave', function () {
+    var had = c.hoverPin !== null;
+    c.hoverPin = null;
+    c.canvas.style.cursor = '';
+    setCursor(null, null);
+    if (had) c.paint();
+  });
+  c.canvas.addEventListener('click', function () {
+    var id;
+    if (!c.hoverPin) return;
+    id = pinBest(LIM.byId, c.hoverPin.ids);
+    if (id !== null) selectEvent(LIM.byId[id]);
+  });
+  c.canvas.addEventListener('keydown', function (e) {
+    var cc = c.cache, base, nl, T;
+    if (!cc) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      nl = latestSample();
+      base = S.cursorT !== null ? S.cursorT : (nl ? nl.t : cc.t1);
+      T = clampNum(base + (e.key === 'ArrowLeft' ? -cc.d : cc.d), cc.t0, cc.t1);
+      setCursor(T, c);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setCursor(null, null);
+    }
+  });
+  c.canvas.addEventListener('blur', function () { setCursor(null, null); });
+
+  CHARTS.push(c);
+  return c;
+}
+
+// ---------------------------------------------------------------- stat strip and sparklines
+var ST = {};         // stat key -> { el, big, sub, tag, spark }
+var SPARKS = [];     // { key, canvas, ctx, get, mode, w, h, dpr }
+
+function setStat(key, big, sub) {
+  var st = ST[key];
+  setText(st.big, big);
+  setText(st.sub, sub);
+  if (st.sub.title !== sub) st.sub.title = sub;   // full sub text stays readable when it is cut
+}
+function lossText(v) {
+  if (!isNum(v)) return '-';
+  return (v === 0 ? '0' : v.toFixed(1)) + '%';
+}
+
+// Ping stat: the big value keeps the last non-null RTT (so a sample without a finished ping does not blank it).
+function renderPingStat(key, tgt, notSetText) {
+  var st = ST[key], rtt = tgt ? numOrNull(tgt.rtt_ms) : null, lostAll, text, sub;
+  lostAll = !!(tgt && isNum(tgt.sent) && tgt.sent > 0 && isNum(tgt.lost) && tgt.lost >= tgt.sent);
+  if (!tgt) {
+    S.shown[key] = null;
+    text = '-';
+    sub = notSetText;
+  } else {
+    if (rtt !== null) S.shown[key] = rtt;
+    if (rtt === null && lostAll) text = 'lost';
+    else if (S.shown[key] !== null) text = fmt(S.shown[key], 1) + ' ms';
+    else text = '-';
+    sub = 'p95 ' + fmt(tgt.p95_ms, 0) + ' · loss ' + lossText(numOrNull(tgt.loss_pct));
+  }
+  st.el.classList.toggle('crit', lostAll);
+  setStat(key, text, sub);
+}
+
+// Sparklines of the visible window: about one bucket per 2 px, max per bucket, gaps for null, no axes.
+function renderSparks(newest, lo) {
+  var samples = S.samples, i, j, sp, cv, ctx, w, h, dpr, n, d, t1, t0, buf, maxV, top, runs;
+  for (i = 0; i < SPARKS.length; i++) {
+    sp = SPARKS[i];
+    cv = sp.canvas;
+    w = Math.max(1, cv.clientWidth);
+    h = Math.max(1, cv.clientHeight);
+    dpr = window.devicePixelRatio || 1;
+    if (w !== sp.w || h !== sp.h || dpr !== sp.dpr) {
+      sp.w = w; sp.h = h; sp.dpr = dpr;
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+    }
+    ctx = sp.ctx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    if (!newest) continue;
+    n = Math.max(4, Math.floor(w / 2));
+    d = S.winS * 1000 / n;
+    t1 = Math.ceil(newest.t / d) * d;
+    t0 = t1 - n * d;
+    buf = new Array(n);
+    bucketCore(samples, lo, samples.length, t0, t1, n, tOf, sp.get, buf, null);
+    maxV = 0;
+    for (j = 0; j < n; j++) if (buf[j] !== null && buf[j] > maxV) maxV = buf[j];
+    top = sp.mode === 'pct' ? 100 : (maxV > 0 ? maxV : 1);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    runs = buildRuns(buf, null, n, d, 2.5 * S.spacingMs,
+      function (k) { return (k + 0.5) / n * w; },
+      function (v) { return (h - 1) - v / top * (h - 2); });
+    drawRuns(ctx, runs, h, THEME.s1, true, 1.5);
+  }
+}
+
+// Stat strip and packet health, from the newest sample and the visible window (lo = first index in window).
+function renderTiles(newest, lo) {
+  var net = newest && newest.net ? newest.net : null;
+  var targets = net && net.targets ? net.targets : {};
+  var cpu = newest && newest.cpu ? newest.cpu : {};
+  var gpu = newest && newest.gpu ? newest.gpu : {};
+  var wifi = net ? net.wifi : null;
+  var down, up, i, s, k, t, errs = 0, errSeen = false, tcpSum = 0, tcpN = 0, keys = ['in_errors', 'in_discards', 'out_errors', 'out_discards'];
+  var clockTxt, dpcTxt, ramPct, vu, vt, vp, wtxt;
+
+  renderPingStat('router', targets.router || null, 'Not measured');
+  renderPingStat('cf', targets.cloudflare || null, 'Not measured');
+  renderPingStat('goog', targets.google || null, 'Not measured');
+  renderPingStat('game', targets.game || null, 'Not set');
+  ST.game.el.title = targets.game ? '' : "Not set. Use your game's network stats, or run tools\\find_game_server.py as administrator.";
+
+  // bandwidth (rates from the latest sample)
+  down = net ? numOrNull(net.down_mbps) : null;
+  up = net ? numOrNull(net.up_mbps) : null;
+  setStat('bw', (down === null && up === null) ? '-' : fmt(down, 1) + ' / ' + fmt(up, 1), 'Mbps');
+
+  // Wi-Fi
+  if (!wifi || typeof wifi !== 'object') {
+    setStat('wifi', '-', 'Wired or unavailable');
+    wtxt = '';
+  } else {
+    setStat('wifi', isNum(wifi.signal_pct) ? wifi.signal_pct + ' %' : '-',
+      'ch ' + (isNum(wifi.channel) ? wifi.channel : '-') + ' · ' + (isNum(wifi.rssi_dbm) ? wifi.rssi_dbm + ' dBm' : '-'));
+    wtxt = 'rx ' + fmt(wifi.rx_mbps, 0) + ' / tx ' + fmt(wifi.tx_mbps, 0) + ' Mbps';
+  }
+  if (ST.wifi.el.title !== wtxt) ST.wifi.el.title = wtxt;
+
+  // packet health over the visible window
+  for (i = lo; i < S.samples.length; i++) {
+    s = S.samples[i];
+    if (!s.net) continue;
+    for (k = 0; k < keys.length; k++) {
+      t = numOrNull(s.net[keys[k]]);
+      if (t !== null) { errs += t; errSeen = true; }
+    }
+    t = numOrNull(s.net.tcp_retrans_per_s);
+    if (t !== null) { tcpSum += t; tcpN++; }
+  }
+  setStat('pkt', errSeen ? String(errs) : '-', 'TCP resend ' + (tcpN ? (tcpSum / tcpN).toFixed(1) + '/s' : '-'));
+
+  // CPU
+  clockTxt = isNum(cpu.freq_mhz) ? (cpu.freq_mhz / 1000).toFixed(1) + ' GHz' : '-';
+  dpcTxt = isNum(cpu.dpc_pct) ? 'DPC ' + (cpu.dpc_pct >= 0.1 ? cpu.dpc_pct.toFixed(1) : fmt(cpu.dpc_pct, 0)) + '%' : 'DPC -';
+  setStat('cpu', isNum(cpu.total) ? fmt(cpu.total, 0) + ' %' : '-', clockTxt + ' · ' + dpcTxt);
+  ramPct = numOrNull(cpu.ram_pct);
+  setStat('ram', ramPct === null ? '-' : fmt(ramPct, 0) + ' %',
+    (isNum(cpu.ram_used_gb) && isNum(cpu.ram_total_gb)) ?
+      cpu.ram_used_gb.toFixed(1) + ' / ' + cpu.ram_total_gb.toFixed(1) + ' GB' : '-');
+  renderThreads(cpu.cores);
+
+  // GPU
+  setStat('gpu', isNum(gpu.util_pct) ? fmt(gpu.util_pct, 0) + ' %' : '-',
+    isNum(gpu.clock_mhz) ? fmt(gpu.clock_mhz, 0) + ' MHz' : '-');
+  setStat('gtemp', isNum(gpu.temp_c) ? fmt(gpu.temp_c, 0) + ' °C' : '-',
+    (isNum(gpu.power_w) || isNum(gpu.power_limit_w)) ?
+      fmt(gpu.power_w, 0) + ' / ' + fmt(gpu.power_limit_w, 0) + ' W' : '-');
+  vu = numOrNull(gpu.vram_used_mb);
+  vt = numOrNull(gpu.vram_total_mb);
+  vp = (vu !== null && vt !== null && vt > 0) ? vu * 100 / vt : null;
+  setStat('vram', vp === null ? '-' : fmt(vp, 0) + ' %',
+    (vu !== null && vt !== null) ? (vu / 1024).toFixed(1) + ' / ' + (vt / 1024).toFixed(1) + ' GB' : '-');
+  renderThrottle(gpu.throttle, numOrNull(gpu.util_pct));
+}
+
+// ---- throttle chips BEGIN
+var THROTTLE_NAMES = {
+  idle: 'Idle', app_clocks: 'App clocks', power_cap: 'Power cap', hw_slowdown: 'Hardware slowdown',
+  sync_boost: 'Sync boost', sw_thermal: 'Software thermal', hw_thermal: 'Hardware thermal',
+  power_brake: 'Power brake', display_clocks: 'Display clocks', reliability: 'Reliability limit (normal)'
+};
+// Chips that are alerts (state worth a look). Everything else is a neutral chip.
+var ALERT_THROTTLE = { sw_thermal: true, hw_thermal: true, hw_slowdown: true, power_brake: true };
+var BUSY_PCT = 30;   // a thermal or power flag is an alert only while the GPU is at least this busy (util_pct)
+var IDLE_FLAG_TITLE = 'Flag reported while the GPU was not busy, so it does not affect a game at that moment.';
+// The chips of one sample as {alert, text, title} (pure: no DOM). The four thermal and power flags are alerts only
+// while that sample's GPU util_pct is 30 or more. Below 30, or when util_pct is null, they are neutral and their
+// text ends with " (idle)" or " (load unknown)".
+function throttleChips(list, util) {
+  var out = [], i, name, label, busy;
+  if (!Array.isArray(list)) return [{ alert: false, text: '-', title: '' }];
+  if (!list.length) return [{ alert: false, text: 'None', title: '' }];
+  busy = isNum(util) ? util >= BUSY_PCT : null;
+  for (i = 0; i < list.length; i++) {
+    name = String(list[i]);
+    label = hasKey(THROTTLE_NAMES, name) ? THROTTLE_NAMES[name] : name;
+    if (ALERT_THROTTLE[name] !== true) out.push({ alert: false, text: label, title: '' });
+    else if (busy === true) out.push({ alert: true, text: label, title: '' });
+    else out.push({ alert: false, text: label + (busy === false ? ' (idle)' : ' (load unknown)'), title: IDLE_FLAG_TITLE });
+  }
+  return out;
+}
+// ---- throttle chips END
+var lastThrottleSig = null;
+function renderThrottle(list, util) {
+  var chips = throttleChips(list, util), sig, i, chip, icon, c;
+  sig = chips.map(function (x) { return (x.alert ? '!' : '') + x.text + '\u0001' + x.title; }).join('\u0002');
+  if (sig === lastThrottleSig) return;
+  lastThrottleSig = sig;
+  while (E.throttle.firstChild) E.throttle.removeChild(E.throttle.firstChild);
+  for (i = 0; i < chips.length; i++) {
+    c = chips[i];
+    chip = document.createElement('span');
+    if (c.alert) {
+      // alert: colour plus a warning icon plus the word, never colour alone
+      chip.className = 'chip alert';
+      icon = document.createElement('span');
+      icon.className = 'warnicon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = '▲';
+      chip.appendChild(icon);
+      chip.appendChild(document.createTextNode(c.text));
+    } else {
+      chip.className = 'chip';
+      chip.textContent = c.text;
+      if (c.title) chip.title = c.title;
+    }
+    E.throttle.appendChild(chip);
+  }
+}
+
+var threadBars = [];
+// One bar per logical processor: the sample's cores, else hello.cpu.logical, else no bars at all.
+// Nothing here assumes a particular number of processors.
+function threadCount(cores) {
+  var logical;
+  if (Array.isArray(cores) && cores.length) return cores.length;
+  logical = S.hello && S.hello.cpu ? S.hello.cpu.logical : null;
+  return isNum(logical) && logical >= 1 && Math.floor(logical) === logical ? logical : 0;
+}
+function renderThreads(cores) {
+  var n = threadCount(cores), i, bar, fill, v, tip;
+  if (threadBars.length !== n) {
+    while (E.threads.firstChild) E.threads.removeChild(E.threads.firstChild);
+    threadBars = [];
+    E.threads.style.gridTemplateColumns = n > 0 ? 'repeat(' + n + ', minmax(0, 1fr))' : 'none';
+    for (i = 0; i < n; i++) {
+      bar = document.createElement('div');
+      bar.className = 'bar';
+      bar.tabIndex = 0;
+      fill = document.createElement('i');
+      bar.appendChild(fill);
+      E.threads.appendChild(bar);
+      threadBars.push({ bar: bar, fill: fill, tip: '' });
+    }
+  }
+  for (i = 0; i < n; i++) {
+    v = Array.isArray(cores) ? numOrNull(cores[i]) : null;
+    tip = 'Thread ' + (i + 1) + ': ' + (v === null ? '-' : v.toFixed(0) + ' %');
+    if (threadBars[i].tip !== tip) {
+      threadBars[i].tip = tip;
+      threadBars[i].bar.setAttribute('data-tip', tip);
+      threadBars[i].bar.setAttribute('aria-label', tip);
+    }
+    // a null thread draws no bar at all (never a zero-height bar)
+    threadBars[i].fill.style.display = v === null ? 'none' : '';
+    if (v !== null) threadBars[i].fill.style.height = clampNum(v, 0, 100).toFixed(1) + '%';
+  }
+}
+
+function renderFooter(newest) {
+  var hello = S.hello || {};
+  var cpuName = hello.cpu && hello.cpu.name ? hello.cpu.name : '-';
+  var gpuName = hello.gpu && hello.gpu.name ? hello.gpu.name : '-';
+  var adapter = hello.net && hello.net.adapter ? hello.net.adapter : '-';
+  var spanMs = newest && S.samples.length > 1 ? newest.t - S.samples[0].t : 0;
+  var text = 'CPU: ' + cpuName + '  |  GPU: ' + gpuName + '  |  Adapter: ' + adapter +
+    '  |  Samples held: ' + S.samples.length + '  |  History span: ' + spanLabel(spanMs, S.ttlS);
+  setText(E.footer, text);
+}
+
+// Recent samples table: 30 rows, newest first. Built only while the table is open.
+var tblRows = null;
+function renderTable() {
+  var cols = 12, r, c, cells, i, s, n = S.samples.length, row, vals, table, thead, htr, tbody, th, td, heads;
+  if (!tblRows) {
+    table = document.createElement('table');
+    thead = document.createElement('thead');
+    htr = document.createElement('tr');
+    heads = ['Time', 'Router ms', 'Internet 1 ms', 'Internet 2 ms', 'Game ms', 'Down Mbps', 'Up Mbps',
+      'CPU %', 'RAM %', 'GPU %', 'VRAM %', 'GPU °C'];
+    for (c = 0; c < cols; c++) { th = document.createElement('th'); th.textContent = heads[c]; htr.appendChild(th); }
+    thead.appendChild(htr);
+    table.appendChild(thead);
+    tbody = document.createElement('tbody');
+    tblRows = [];
+    for (r = 0; r < 30; r++) {
+      row = document.createElement('tr');
+      cells = [];
+      for (c = 0; c < cols; c++) { td = document.createElement('td'); row.appendChild(td); cells.push(td); }
+      tbody.appendChild(row);
+      tblRows.push(cells);
+    }
+    table.appendChild(tbody);
+    E.tblWrap.appendChild(table);
+  }
+  for (r = 0; r < 30; r++) {
+    cells = tblRows[r];
+    i = n - 1 - r;
+    s = i >= 0 ? S.samples[i] : null;
+    vals = s ? tableValues(s) : null;
+    for (c = 0; c < cols; c++) setText(cells[c], vals ? vals[c] : '');
+  }
+}
+function tableValues(s) {
+  var net = s.net || {}, tg = net.targets || {}, cpu = s.cpu || {}, gpu = s.gpu || {};
+  var vu = numOrNull(gpu.vram_used_mb), vt = numOrNull(gpu.vram_total_mb);
+  return [
+    timeLabel(s.t),
+    fmt(numOrNull(tg.router && tg.router.rtt_ms), 1),
+    fmt(numOrNull(tg.cloudflare && tg.cloudflare.rtt_ms), 1),
+    fmt(numOrNull(tg.google && tg.google.rtt_ms), 1),
+    fmt(numOrNull(tg.game && tg.game.rtt_ms), 1),
+    fmt(numOrNull(net.down_mbps), 2),
+    fmt(numOrNull(net.up_mbps), 2),
+    fmt(numOrNull(cpu.total), 0),
+    fmt(numOrNull(cpu.ram_pct), 0),
+    fmt(numOrNull(gpu.util_pct), 0),
+    (vu !== null && vt !== null && vt > 0) ? fmt(vu * 100 / vt, 0) : '-',
+    fmt(numOrNull(gpu.temp_c), 0)
+  ];
+}
+
+// ---------------------------------------------------------------- lag check
+var FIND_WORD = { bad: 'Problem', warn: 'Warning', ok: 'OK', info: 'Note' };
+var FIND_ICON = { bad: '✖', warn: '▲', ok: '✓', info: 'i' };
+var findRecs = {};       // key -> { node, det, act, level }
+var findOrderSig = '';
+
+function findKey(f) { return f.level + '|' + f.area + '|' + f.title; }
+
+// bad and warn: expanded row. ok and info: collapsed to the title (a summary), detail on click or Enter.
+function buildFinding(f) {
+  var node, head, icon, word, title, det, act, collapsible = (f.level === 'ok' || f.level === 'info');
+  icon = document.createElement('span');
+  icon.className = 'ico';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.textContent = FIND_ICON[f.level] || '?';
+  word = document.createElement('span');
+  word.className = 'lvl';
+  word.textContent = FIND_WORD[f.level] || String(f.level);
+  title = document.createElement('span');
+  title.className = 'ttl';
+  title.textContent = String(f.title);
+  det = document.createElement('div');
+  det.className = 'det';
+  act = document.createElement('div');
+  act.className = 'act';
+  if (collapsible) {
+    node = document.createElement('details');
+    head = document.createElement('summary');
+  } else {
+    node = document.createElement('div');
+    head = document.createElement('div');
+  }
+  node.className = 'finding lvl-' + f.level;
+  head.className = 'head';
+  head.appendChild(icon);
+  head.appendChild(word);
+  head.appendChild(title);
+  node.appendChild(head);
+  node.appendChild(det);
+  node.appendChild(act);
+  return { node: node, det: det, act: act, level: f.level };
+}
+
+function updateFinding(rec, f) {
+  setText(rec.det, String(f.detail || ''));
+  setText(rec.act, f.action ? 'Action: ' + f.action : '');
+  rec.act.style.display = f.action ? '' : 'none';
+  rec.det.style.display = f.detail ? '' : 'none';
+}
+
+// The DOM is rebuilt only when the list of findings changes; otherwise text is updated in place,
+// so an expanded item stays open.
+function renderFindings() {
+  var list = Array.isArray(S.diagnosis) ? S.diagnosis : [];
+  var seen = {}, order = [], keys = [], i, f, key, rec, k;
+  E.findingsEmpty.style.display = list.length ? 'none' : '';
+  for (i = 0; i < list.length; i++) {
+    f = list[i];
+    if (!f || typeof f !== 'object') continue;
+    key = findKey(f);
+    if (seen[key]) continue;
+    seen[key] = true;
+    rec = findRecs[key];
+    if (!rec) { rec = buildFinding(f); findRecs[key] = rec; }
+    updateFinding(rec, f);
+    order.push(rec);
+    keys.push(key);
+  }
+  var sig = keys.join('\n');
+  if (sig === findOrderSig) return;
+  findOrderSig = sig;
+  for (k in findRecs) {
+    if (!Object.prototype.hasOwnProperty.call(findRecs, k)) continue;
+    if (!seen[k]) {
+      if (findRecs[k].node.parentNode) findRecs[k].node.parentNode.removeChild(findRecs[k].node);
+      delete findRecs[k];
+    }
+  }
+  for (i = 0; i < order.length; i++) E.findings.appendChild(order[i].node);   // moves into order
+}
+
+// ---------------------------------------------------------------- limit events: store, list, selection, tags
+// Everything derived from the event list is built here, once per change of the list, and then shared:
+// the id map, each chart's event group (for its pins and bars) and the tile tag levels. Renders read these.
+function rebuildDerived() {
+  var i, ev, k, tags = {};
+  LIM.byId = {};
+  LIM.chartEv = {};
+  for (k in CHART_METRICS) if (hasKey(CHART_METRICS, k)) LIM.chartEv[k] = [];
+  for (i = 0; i < LIM.events.length; i++) {
+    ev = LIM.events[i];
+    LIM.byId[ev.id] = ev;
+    for (k in CHART_METRICS) {
+      if (hasKey(CHART_METRICS, k) && CHART_METRICS[k].indexOf(ev.metric) >= 0) LIM.chartEv[k].push(ev);
+    }
+    if (ev.end !== null) continue;
+    for (k in TAG_METRICS) {
+      if (!hasKey(TAG_METRICS, k) || TAG_METRICS[k].indexOf(ev.metric) < 0) continue;
+      if (ev.level === 'crit') tags[k] = 'crit';
+      else if (!tags[k]) tags[k] = 'warn';
+    }
+  }
+  LIM.tagLv = tags;
+  renderTileTags();
+}
+// Events older than the TTL (by end, from the newest sample) go; open events stay. Checked at most once
+// per second of sample time unless forced. Returns true when the list changed (the caller rebuilds).
+function pruneEvents(force) {
+  var nl = latestSample(), kept;
+  if (!nl || !LIM.events.length) return false;
+  if (!force && Math.abs(nl.t - LIM.pruneAt) < 1000) return false;
+  LIM.pruneAt = nl.t;
+  kept = evTrim(LIM.events, nl.t, S.ttlS);
+  if (kept.length === LIM.events.length) return false;
+  LIM.events = kept;
+  return true;
+}
+
+// events message: a reset replaces the list; otherwise each event is inserted or updated by id.
+// A sound is made only for an event that opens now, not for a reset and not for history.
+function applyEvents(msg) {
+  var reset = msg.reset === true, list = Array.isArray(msg.events) ? msg.events : [], incoming = [], fresh = false, i, ev;
+  for (i = 0; i < list.length; i++) if (evValid(list[i])) incoming.push(list[i]);
+  // A reset means the engine numbers its events again: forget the old numbers, then know exactly the ids in this
+  // list. A reset is never new, so it never makes a sound.
+  if (reset) LIM.known = {};
+  for (i = 0; i < incoming.length; i++) {
+    ev = incoming[i];
+    if (LIM.known[ev.id]) continue;
+    LIM.known[ev.id] = true;
+    if (!reset && ev.end === null && soundWants(LIM.sound, ev.level)) fresh = true;
+  }
+  LIM.events = evMerge(LIM.events, incoming, reset);
+  pruneEvents(true);
+  rebuildDerived();
+  if (fresh) beepNow();
+  renderEvents();
+  S.dirty = true;
+}
+
+// A row is a button with five elements: level (icon and word), label, time, duration (or the 'active'
+// badge while open) and the peak line. Built once; updated in place.
+function makeEvRow(id) {
+  var btn = document.createElement('button'), row;
+  btn.type = 'button';
+  btn.className = 'evrow';
+  row = {
+    btn: btn, lvl: document.createElement('span'), lab: document.createElement('span'),
+    when: document.createElement('span'), dur: document.createElement('span'), sub: document.createElement('span'),
+    cls: '', sel: '', sig: ''
+  };
+  row.lvl.className = 'lvl';
+  row.lab.className = 'lab';
+  row.when.className = 'when';
+  row.dur.className = 'dur';
+  row.sub.className = 'sub';
+  btn.appendChild(row.lvl);
+  btn.appendChild(row.lab);
+  btn.appendChild(row.when);
+  btn.appendChild(row.dur);
+  btn.appendChild(row.sub);
+  btn.addEventListener('click', function () {
+    var ev = LIM.byId[id];
+    if (ev) selectEvent(ev);
+  });
+  LIM.rowEls[id] = row;
+  return row;
+}
+
+// Updates a row's text and state in place: nothing is rebuilt, so focus and scroll survive.
+function updateEvRow(row, ev) {
+  var cls = 'evrow' + (ev.level === 'crit' ? ' crit' : ''), sel = LIM.selId === ev.id ? 'true' : 'false';
+  var unit = ev.unit ? ' ' + ev.unit : '', sig, dcls;
+  if (row.cls !== cls) { row.btn.className = cls; row.cls = cls; }
+  if (row.sel !== sel) { row.btn.setAttribute('aria-pressed', sel); row.sel = sel; }
+  // the text only changes when the event does: no DOM writes otherwise
+  sig = ev.level + '|' + ev.label + '|' + ev.start + '|' + ev.end + '|' + ev.peak + '|' + ev.limit + '|' + ev.unit;
+  if (row.sig === sig) return;
+  row.sig = sig;
+  setText(row.lvl, levelIcon(ev.level) + ' ' + levelWord(ev.level));
+  setText(row.lab, ev.label);
+  if (row.btn.title !== ev.label) row.btn.title = ev.label;
+  setText(row.when, timeLabel(ev.start));
+  setText(row.dur, ev.end === null ? 'active' : fmtDur(ev.end - ev.start));
+  dcls = ev.end === null ? 'dur act' : 'dur';
+  if (row.dur.className !== dcls) row.dur.className = dcls;
+  setText(row.sub, 'peak ' + fmtV(ev.peak) + unit + ' (limit ' + fmtV(ev.limit) + unit + ')');
+}
+
+// The list, newest first, at most EV_MAX_ROWS rows in the DOM. Rows are created once and updated in place.
+function renderEvents() {
+  var list = LIM.events, shown = [], wanted = {}, i, ev, row, id;
+  if (!E || !E.evBox) return;
+  for (i = list.length - 1; i >= 0; i--) {
+    ev = list[i];
+    if (LIM.filter === 'crit' && ev.level !== 'crit') continue;
+    shown.push(ev);
+  }
+  var total = shown.length;
+  setText(E.evCount, String(total));
+  setText(E.evEmpty, LIM.filter === 'crit' ? 'No critical limits crossed in the last hour.' : 'No limits crossed in the last hour.');
+  E.evEmpty.hidden = shown.length > 0;
+  // newest first, LIM.showCount rows at most (60 at first; "Show older" adds 60, up to EV_MAX_ROWS)
+  if (shown.length > LIM.showCount) shown.length = LIM.showCount;
+  if (E.evMore) {
+    E.evMore.hidden = total <= LIM.showCount || LIM.showCount >= EV_MAX_ROWS;
+    setText(E.evMore, 'Show older events (' + (total - shown.length) + ' more)');
+  }
+  for (i = 0; i < shown.length; i++) wanted[shown[i].id] = true;
+  for (id in LIM.rowEls) {
+    if (!hasKey(LIM.rowEls, id) || wanted[id]) continue;
+    row = LIM.rowEls[id];
+    if (row.btn.parentNode) row.btn.parentNode.removeChild(row.btn);
+    delete LIM.rowEls[id];
+  }
+  for (i = 0; i < shown.length; i++) {
+    ev = shown[i];
+    row = LIM.rowEls[ev.id] || makeEvRow(ev.id);
+    if (E.evBox.childNodes[i] !== row.btn) E.evBox.insertBefore(row.btn, E.evBox.childNodes[i] || null);
+    updateEvRow(row, ev);
+  }
+  while (E.evBox.childNodes.length > shown.length) E.evBox.removeChild(E.evBox.lastChild);
+}
+
+function syncWindowButtons() {
+  var all = document.querySelectorAll('button[data-win]'), j;
+  for (j = 0; j < all.length; j++) all[j].setAttribute('aria-pressed', String(Number(all[j].getAttribute('data-win')) === S.winS));
+}
+
+// The selection ring is part of each chart's static layer: a change of selection redraws the layers.
+function markLayers() {
+  var k;
+  for (k = 0; k < CHARTS.length; k++) {
+    CHARTS[k].needLayer = true;
+    if (CHARTS[k].cache) CHARTS[k].paint();
+  }
+}
+
+// Pausing and resuming. Resuming clears the selection and the crosshair.
+function setPaused(v) {
+  S.paused = v;
+  E.pauseBtn.setAttribute('aria-pressed', String(v));
+  E.pauseBtn.classList.toggle('on', v);
+  if (!v) {
+    LIM.selId = null;
+    setCursor(null, null);
+    S.dirty = true;
+    renderEvents();
+  }
+}
+
+// Selecting an event: pause, switch to the smallest window that still holds its start, put the shared
+// crosshair on its peak on every chart, and highlight its row and pin.
+function selectEvent(ev) {
+  var nl = latestSample(), wins = [60, 300, 900, 3600], k, age;
+  if (!ev) return;
+  if (!S.paused) setPaused(true);
+  if (nl) {
+    age = nl.t - ev.start;
+    if (age > S.winS * 1000) {
+      S.winS = 3600;
+      for (k = 0; k < wins.length; k++) if (age <= wins[k] * 1000) { S.winS = wins[k]; break; }
+      syncWindowButtons();
+    }
+  }
+  LIM.selId = ev.id;
+  renderAll();
+  setCursor(ev.peak_t, null);
+  renderEvents();
+}
+
+// Tags on the stat tiles: while a metric has an open event, its tile shows the highest level (triangle warn, diamond crit).
+function setTagLevel(key, lvl) {
+  var st = ST[key];
+  if (!st || !st.tag || st.tagLvl === lvl) return;
+  st.tagLvl = lvl;
+  st.tag.hidden = lvl === '';
+  st.tag.className = lvl === 'crit' ? 'tag crit' : 'tag';
+  setText(st.tagIco, lvl === 'crit' ? '◆' : '▲');
+  setText(st.tagWord, lvl);
+}
+// Tag levels come from LIM.tagLv (built by rebuildDerived when the events change).
+function renderTileTags() {
+  var k;
+  for (k in TAG_METRICS) if (hasKey(TAG_METRICS, k)) setTagLevel(k, LIM.tagLv[k] || '');
+}
+// Every stat tile gets one tag element (the VRAM and RAM ones from the markup are rebuilt the same way).
+function ensureTags() {
+  var k, st, tag, ico, word;
+  for (k in ST) {
+    if (!hasKey(ST, k)) continue;
+    st = ST[k];
+    tag = st.el.querySelector('.tag');
+    if (!tag) {
+      tag = document.createElement('span');
+      tag.className = 'tag';
+    }
+    // on the tile itself, in its bottom-right corner over the sparkline: the name row keeps its full width
+    st.el.appendChild(tag);
+    while (tag.firstChild) tag.removeChild(tag.firstChild);
+    ico = document.createElement('span');
+    ico.className = 'ico';
+    ico.setAttribute('aria-hidden', 'true');
+    word = document.createElement('span');
+    tag.appendChild(ico);
+    tag.appendChild(word);
+    tag.hidden = true;
+    st.tag = tag;
+    st.tagIco = ico;
+    st.tagWord = word;
+    st.tagLvl = undefined;
+  }
+}
+
+// ---------------------------------------------------------------- chart and stat definitions
+function rttOf(s, name) {
+  var t = s && s.net && s.net.targets ? s.net.targets[name] : null;
+  return t ? numOrNull(t.rtt_ms) : null;
+}
+// Internet series: the lower of the two anchors, so one irregular test server does not draw a spike.
+function inetRtt(s) {
+  var a = rttOf(s, 'cloudflare'), b = rttOf(s, 'google');
+  if (a === null) return b;
+  if (b === null) return a;
+  return Math.min(a, b);
+}
+function lostOf(t) { return t && isNum(t.lost) ? t.lost : 0; }
+// Loss mark: the router or match server lost a ping, or the Internet loss needs both anchors.
+function lostFlag(s) {
+  var t = s && s.net && s.net.targets ? s.net.targets : null;
+  if (!t) return null;
+  var flag = lostOf(t.router) > 0 || lostOf(t.game) > 0 || (lostOf(t.cloudflare) > 0 && lostOf(t.google) > 0);
+  return flag ? 1 : null;
+}
+function fieldOf(sec, key) {
+  return function (s) { var o = s ? s[sec] : null; return o ? numOrNull(o[key]) : null; };
+}
+function wifiField(key) {
+  return function (s) { var w = s && s.net ? s.net.wifi : null; return w ? numOrNull(w[key]) : null; };
+}
+function vramPct(s) {
+  var g = s ? s.gpu : null;
+  if (!g) return null;
+  var u = numOrNull(g.vram_used_mb), t = numOrNull(g.vram_total_mb);
+  return (u !== null && t !== null && t > 0) ? u * 100 / t : null;
+}
+function netRtt(name) { return function (s) { return rttOf(s, name); }; }
+
+// sparkline per stat: getter and scale (pct = fixed 0..100, auto = 0..max of the window)
+var SPARK_DEF = {
+  router: { get: netRtt('router'), mode: 'auto' },
+  cf: { get: netRtt('cloudflare'), mode: 'auto' },
+  goog: { get: netRtt('google'), mode: 'auto' },
+  game: { get: netRtt('game'), mode: 'auto' },
+  bw: { get: function (s) { return s.net ? numOrNull(s.net.down_mbps) : null; }, mode: 'auto' },
+  wifi: { get: wifiField('signal_pct'), mode: 'pct' },
+  pkt: { get: fieldOf('net', 'tcp_retrans_per_s'), mode: 'auto' },
+  gpu: { get: fieldOf('gpu', 'util_pct'), mode: 'pct' },
+  gtemp: { get: fieldOf('gpu', 'temp_c'), mode: 'auto' },
+  vram: { get: vramPct, mode: 'pct' },
+  cpu: { get: fieldOf('cpu', 'total'), mode: 'pct' },
+  ram: { get: fieldOf('cpu', 'ram_pct'), mode: 'pct' }
+};
+
+var charts = {};
+function createCharts() {
+  charts.lat = makeChart({
+    canvas: 'cLat', box: 'boxLat', legend: 'legLat', tm: 'tmLat', mode: 'auto', minTop: 20, unit: 'ms', decimals: 1,
+    lost: lostFlag,
+    series: [
+      { key: 'router', label: 'Router', color: '--s1', get: netRtt('router') },
+      { key: 'inet', label: 'Internet', color: '--s2', get: inetRtt },
+      { key: 'game', label: 'Match server', color: '--s3', get: netRtt('game'), onlyIfData: true }
+    ]
+  });
+  charts.bw = makeChart({
+    canvas: 'cBw', box: 'boxBw', legend: 'legBw', tm: 'tmBw', mode: 'auto', minTop: 1, unit: 'Mbps', decimals: 2,
+    series: [
+      { key: 'down', label: 'Download', color: '--s1', get: function (s) { return s.net ? numOrNull(s.net.down_mbps) : null; } },
+      { key: 'up', label: 'Upload', color: '--s2', get: function (s) { return s.net ? numOrNull(s.net.up_mbps) : null; } }
+    ]
+  });
+  charts.gpu = makeChart({
+    canvas: 'cGpu', box: 'boxGpu', legend: 'legGpu', tm: 'tmGpu', mode: 'pct', unit: '%', decimals: 0,
+    series: [
+      { key: 'gload', label: 'GPU load', color: '--s1', get: fieldOf('gpu', 'util_pct') },
+      { key: 'vram', label: 'VRAM used', color: '--s2', get: vramPct }
+    ]
+  });
+  charts.cpu = makeChart({
+    canvas: 'cCpu', box: 'boxCpu', legend: 'legCpu', tm: 'tmCpu', mode: 'pct', unit: '%', decimals: 0,
+    series: [
+      { key: 'cpu', label: 'CPU load', color: '--s1', get: fieldOf('cpu', 'total') },
+      { key: 'ram', label: 'RAM used', color: '--s2', get: fieldOf('cpu', 'ram_pct') }
+    ]
+  });
+  charts.gtemp = makeChart({
+    canvas: 'cGtemp', box: 'boxGtemp', legend: 'legGtemp', tm: 'tmGtemp', mode: 'auto', minTop: 100, unit: '°C', decimals: 0,
+    fill: true,
+    series: [
+      { key: 'temp', label: 'GPU temperature', color: '--s1', get: fieldOf('gpu', 'temp_c') }
+    ]
+  });
+  charts.gpow = makeChart({
+    canvas: 'cGpow', box: 'boxGpow', legend: 'legGpow', tm: 'tmGpow', mode: 'auto', minTop: 50, unit: 'W', decimals: 0,
+    fill: true,
+    series: [
+      { key: 'power', label: 'GPU power', color: '--s1', get: fieldOf('gpu', 'power_w') }
+    ]
+  });
+}
+
+// ---------------------------------------------------------------- render loop
+function renderAll() {
+  var t0 = nowMs(), newest = latestSample(), lo = 0, k;
+  // Reads come first: the theme (only after a theme change), then every chart's position and size, then the
+  // sparklines' sizes. No DOM write of this render happens before them, so no layout is forced mid-render.
+  if (THEME.stale) readTheme();
+  for (k = 0; k < CHARTS.length; k++) CHARTS[k].measure();
+  S.spacingMs = dataSpacingMs(S.samples, S.intervalMs);
+  if (newest) {
+    lo = lowerBound(S.samples, newest.t - S.winS * 1000, tOf);
+    // the cursor keeps its time while the window slides, and clears when that time leaves the window
+    if (S.cursorT !== null && S.cursorT < newest.t - S.winS * 1000) { S.cursorT = null; S.cursorSrc = null; }
+  }
+  renderSparks(newest, lo);
+  // event work happens only when the events change (applyEvents, prune, selection); a render just reads it
+  if (pruneEvents(false)) { rebuildDerived(); renderEvents(); }
+  renderTiles(newest, lo);
+  renderFooter(newest);
+  renderFindings();
+  for (k = 0; k < CHARTS.length; k++) CHARTS[k].render(newest, lo);
+  if (S.tableOpen) renderTable();
+  S.dirty = false;
+  LAST_RENDER_MS = nowMs() - t0;
+  return LAST_RENDER_MS;
+}
+
+function frame() {
+  window.requestAnimationFrame(frame);
+  if (LAY.pending) layFlush();
+  if (!S.dirty || S.paused) return;
+  if (document.visibilityState !== 'visible') return;
+  renderAll();
+}
+
+// ---------------------------------------------------------------- limits editor
+var FIELD_NAME = { enabled: 'on', warn: 'warning', crit: 'critical', for_s: 'hold', clear_margin: 'clear margin' };
+
+function dlgOpen() { return !!(E && E.limitsDlg && E.limitsDlg.open); }
+function hasAny(o) { return Object.keys(o).length > 0; }
+
+// One field of a row: a number, null (empty: no critical, or a required warning) or 'bad' (not a number).
+// Hold and clear margin cannot be empty. A disabled critical (drop metrics) reads as null.
+function readField(mid, field) {
+  var inp = LIM.inputs[mid] && LIM.inputs[mid][field], v, n;
+  if (!inp) return null;
+  if (field === 'enabled') return inp.checked;
+  if (field === 'crit' && LIM.meta[mid].direction === 'drop') return null;
+  v = String(inp.value).trim();
+  if (v === '') return field === 'warn' || field === 'crit' ? null : 'bad';
+  n = Number(v);
+  return isFinite(n) ? n : 'bad';
+}
+function readFields(mid) {
+  var f = {}, k;
+  for (k = 0; k < LIMIT_FIELDS.length; k++) f[LIMIT_FIELDS[k]] = readField(mid, LIMIT_FIELDS[k]);
+  return f;
+}
+function setFieldValue(mid, field, v) {
+  var inp = LIM.inputs[mid][field];
+  if (field === 'enabled') inp.checked = !!v;
+  else inp.value = v === null || v === undefined ? '' : String(v);
+}
+
+function limInput(mid, field, m, value, lo, hi) {
+  var inp = document.createElement('input');
+  inp.type = field === 'enabled' ? 'checkbox' : 'number';
+  if (field !== 'enabled') { inp.step = 'any'; inp.min = String(lo); inp.max = String(hi); }
+  inp.setAttribute('data-metric', mid);
+  inp.setAttribute('data-field', field);
+  inp.setAttribute('aria-label', m.label + ' ' + FIELD_NAME[field]);
+  if (field === 'crit' && m.direction === 'drop') { inp.disabled = true; inp.placeholder = 'none'; }
+  inp.limBase = value === undefined ? null : value;   // the server's value this field was last synced to
+  return inp;
+}
+var FIELD_LABEL = { enabled: 'On', warn: 'Warning', crit: 'Critical', for_s: 'Hold (s)', clear_margin: 'Clear margin' };
+function limCell(mid, field, m, value, dflt, inputs) {
+  var td = document.createElement('td'), inp, span, lo = 0, hi = 0;
+  td.setAttribute('data-label', FIELD_LABEL[field]);
+  if (field === 'warn' || field === 'crit') { lo = m.min; hi = m.max; }
+  else if (field === 'for_s') { lo = 0; hi = 60; }
+  else { lo = 0; hi = m.max - m.min; }
+  inp = limInput(mid, field, m, value, lo, hi);
+  inp.value = value === null || value === undefined ? '' : String(value);
+  inputs[field] = inp;
+  td.appendChild(inp);
+  span = document.createElement('span');
+  span.className = 'dflt';
+  span.textContent = 'default ' + (dflt === null || dflt === undefined ? 'none' : fmtV(dflt));
+  td.appendChild(span);
+  return td;
+}
+
+// One row per metric, in the server's order. Rows are built when the dialog opens after a change.
+function buildLimitRows() {
+  var body = E.limitsBody, mids = LIM.meta ? Object.keys(LIM.meta) : [], i, mid, m, def, cfg, tr, td, span, inputs;
+  while (body.firstChild) body.removeChild(body.firstChild);
+  LIM.inputs = {};
+  for (i = 0; i < mids.length; i++) {
+    mid = mids[i];
+    m = LIM.meta[mid];
+    def = (LIM.defaults && LIM.defaults.metrics && LIM.defaults.metrics[mid]) || {};
+    cfg = (LIM.cfg && LIM.cfg.metrics && LIM.cfg.metrics[mid]) || def;
+    inputs = {};
+    tr = document.createElement('tr');
+    tr.setAttribute('data-row', mid);
+    td = document.createElement('td');
+    span = document.createElement('span');
+    span.className = 'nm';
+    span.textContent = m.label;
+    td.appendChild(span);
+    span = document.createElement('span');
+    span.className = 'dir';
+    span.textContent = (DIR_WORD[m.direction] || m.direction) + (m.unit ? ' · ' + m.unit : '');
+    td.appendChild(span);
+    inputs.err = document.createElement('span');
+    inputs.err.className = 'rowerr';
+    td.appendChild(inputs.err);
+    tr.appendChild(td);
+    td = document.createElement('td');
+    td.setAttribute('data-label', FIELD_LABEL.enabled);
+    inputs.enabled = limInput(mid, 'enabled', m, cfg.enabled, 0, 0);
+    inputs.enabled.checked = !!cfg.enabled;
+    td.appendChild(inputs.enabled);
+    tr.appendChild(td);
+    tr.appendChild(limCell(mid, 'warn', m, cfg.warn, def.warn, inputs));
+    tr.appendChild(limCell(mid, 'crit', m, cfg.crit, def.crit, inputs));
+    tr.appendChild(limCell(mid, 'for_s', m, cfg.for_s, def.for_s, inputs));
+    tr.appendChild(limCell(mid, 'clear_margin', m, cfg.clear_margin, def.clear_margin, inputs));
+    LIM.inputs[mid] = inputs;
+    body.appendChild(tr);
+  }
+  LIM.rowsStale = false;
+}
+
+// Errors per row, the changed fields, and Save enabled only when all rows are valid and something changed.
+function validateAll() {
+  var mids = LIM.meta ? Object.keys(LIM.meta) : [], fields = {}, anyErr = false, i, k, mid, f, errs, changes, inp;
+  if (!mids.length || !LIM.inputs[mids[0]]) { E.limitsSave.disabled = true; return { anyErr: true, changes: {} }; }
+  for (i = 0; i < mids.length; i++) {
+    mid = mids[i];
+    f = readFields(mid);
+    fields[mid] = f;
+    errs = limitErrors(LIM.meta[mid], f);
+    setText(LIM.inputs[mid].err, errs.join(' '));
+    for (k = 0; k < LIMIT_FIELDS.length; k++) {
+      inp = LIM.inputs[mid][LIMIT_FIELDS[k]];
+      if (inp) inp.setAttribute('aria-invalid', errs.length ? 'true' : 'false');
+    }
+    if (errs.length) anyErr = true;
+  }
+  changes = LIM.cfg ? diffLimits(LIM.cfg.metrics, fields) : {};
+  LIM.lastChanges = changes;
+  E.limitsSave.disabled = anyErr || !LIM.cfg || !!LIM.saving || !hasAny(changes);
+  return { anyErr: anyErr, changes: changes };
+}
+
+function onSave() {
+  var res = validateAll();
+  if (res.anyErr || !hasAny(res.changes)) return;
+  LIM.saving = res.changes;
+  E.limitsSave.disabled = true;
+  setText(E.limitsErr, '');
+  if (!send({ type: 'set_thresholds', changes: res.changes })) {
+    LIM.saving = null;
+    setText(E.limitsErr, 'Not connected. Nothing was saved.');
+    validateAll();
+  }
+}
+
+// Reset asks for a second click inside the dialog (no window.confirm).
+function onReset() {
+  if (!LIM.resetArmed) {
+    LIM.resetArmed = true;
+    E.limitsReset.textContent = 'Click again to reset all';
+    setText(E.limitsNote, 'Click again to reset every limit to its default. Unsaved edits are lost.');
+    return;
+  }
+  LIM.resetArmed = false;
+  E.limitsReset.textContent = 'Reset to defaults';
+  setText(E.limitsErr, '');
+  LIM.saving = 'reset';
+  E.limitsSave.disabled = true;
+  if (!send({ type: 'reset_thresholds' })) {
+    LIM.saving = null;
+    setText(E.limitsErr, 'Not connected. Nothing was reset.');
+    validateAll();
+  }
+}
+
+// Opening always rebuilds the rows from the server's settings, so no edit from an earlier visit survives,
+// whatever the state of the (possibly late) close event.
+function openLimits() {
+  var dlg = E.limitsDlg, first;
+  if (!LIM.meta) {
+    setText(E.limitsErr, 'Waiting for the monitor to send its settings.');
+    return;
+  }
+  if (dlgOpen()) return;
+  LIM.saving = null;
+  LIM.resetArmed = false;
+  LIM.changedNotice = false;
+  E.limitsReset.textContent = 'Reset to defaults';
+  buildLimitRows();
+  setText(E.limitsErr, '');
+  setText(E.limitsNote, LIM.warning || '');
+  if (typeof dlg.showModal === 'function') dlg.showModal();
+  else dlg.setAttribute('open', '');
+  validateAll();
+  first = E.limitsBody.querySelector('input');
+  if (first) first.focus();
+}
+
+// A close event that arrives after the dialog was opened again is ignored.
+function onDialogClose() {
+  if (dlgOpen()) return;
+  LIM.saving = null;
+  LIM.resetArmed = false;
+  LIM.changedNotice = false;
+  E.limitsReset.textContent = 'Reset to defaults';
+  setText(E.limitsErr, '');
+  setText(E.limitsNote, LIM.warning || '');
+  LIM.rowsStale = true;   // Cancel and Escape discard the edits: rows are rebuilt from the server on next open
+}
+
+// True when any tracked setting differs between two configs (a missing config counts as different).
+function cfgDiffers(a, b) {
+  var mid, k;
+  if (!a || !a.metrics || !b || !b.metrics) return true;
+  for (mid in b.metrics) {
+    if (!hasKey(b.metrics, mid)) continue;
+    if (!a.metrics[mid]) return true;
+    for (k = 0; k < LIMIT_FIELDS.length; k++) {
+      if (a.metrics[mid][LIMIT_FIELDS[k]] !== b.metrics[mid][LIMIT_FIELDS[k]]) return true;
+    }
+  }
+  return false;
+}
+
+// The dialog shows the server's values. Fields the user has not edited follow them; edited fields are kept.
+// serverChanged: the thresholds message changed some value. Untouched fields follow the server; edited
+// fields are kept. Whenever the server changed a value while there are unsaved edits, the notice shows
+// (it stays until the edits are saved, discarded or no longer exist).
+function syncDialog(serverChanged) {
+  var mids = LIM.meta ? Object.keys(LIM.meta) : [], i, k, mid, field, inp, cur, newV, edited, edits = 0;
+  if (!LIM.cfg || !mids.length || !LIM.inputs[mids[0]]) return;
+  for (i = 0; i < mids.length; i++) {
+    mid = mids[i];
+    for (k = 0; k < LIMIT_FIELDS.length; k++) {
+      field = LIMIT_FIELDS[k];
+      inp = LIM.inputs[mid][field];
+      if (!inp) continue;
+      cur = readField(mid, field);
+      newV = LIM.cfg.metrics[mid][field];
+      edited = cur !== inp.limBase;
+      if (edited) edits++;
+      else setFieldValue(mid, field, newV);
+      inp.limBase = newV;
+    }
+  }
+  if (edits === 0) LIM.changedNotice = false;
+  else if (serverChanged) LIM.changedNotice = true;
+  setText(E.limitsNote, LIM.changedNotice ? 'The settings changed elsewhere. Your edits are kept; Save applies them.' : (LIM.warning || ''));
+  validateAll();
+}
+
+// The server's confirmation of our own change: every changed field now holds the value we sent.
+function confirms(sent, cfg) {
+  var mid, f, k;
+  if (sent === 'reset') return true;
+  for (mid in sent) {
+    if (!hasKey(sent, mid)) continue;
+    f = sent[mid];
+    for (k in f) {
+      if (!hasKey(f, k)) continue;
+      if (!cfg.metrics[mid] || cfg.metrics[mid][k] !== f[k]) return false;
+    }
+  }
+  return true;
+}
+
+// thresholds message: a new settings object. Our own confirmed save closes the dialog; anything else is synced.
+function applyThresholds(msg) {
+  var closing, changed;
+  if (!msg || !msg.config || !msg.config.metrics) return;
+  changed = cfgDiffers(LIM.cfg, msg.config);
+  LIM.cfg = msg.config;
+  S.dirty = true;
+  refreshInfo();
+  if (!dlgOpen()) { LIM.rowsStale = true; return; }
+  closing = LIM.saving && confirms(LIM.saving, msg.config);
+  if (closing) { LIM.saving = null; E.limitsDlg.close(); return; }
+  syncDialog(changed);
+}
+
+// ---------------------------------------------------------------- sound ("ping")
+// The audio context is created or resumed only from the user's change of the Sound control. After a
+// reload the choice is remembered but nothing plays until the control is changed again.
+function soundChanged() {
+  LIM.sound = E.soundSel.value;
+  saveLS(LS_KEY.sound, LIM.sound);
+  if (LIM.sound !== 'off') armAudio();
+}
+function armAudio() {
+  var AC, p;
+  try {
+    if (!LIM.audio) {
+      AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      LIM.audio = new AC();
+    }
+    if (LIM.audio.state === 'suspended' && LIM.audio.resume) {
+      p = LIM.audio.resume();
+      if (p && p.catch) p.catch(function () {});
+    }
+  } catch (e) {
+    LIM.audio = null;
+  }
+}
+// A short soft beep made with WebAudio. Returns true when one was played (counted in beeps()).
+function beepNow() {
+  var ctx = LIM.audio, t, osc, gain, now;
+  if (!ctx || ctx.state === 'closed') return false;
+  now = nowMs();
+  if (!beepAllowed(now, LIM.beepAt)) return false;
+  try {
+    t = ctx.currentTime;
+    osc = ctx.createOscillator();
+    gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 660;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.08, t + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + BEEP_DUR_S);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + BEEP_DUR_S + 0.02);
+  } catch (e) {
+    return false;
+  }
+  LIM.beepAt = now;
+  LIM.beeps++;
+  return true;
+}
+
+function setFilter(f) {
+  LIM.filter = f;
+  LIM.showCount = 60;
+  E.evAll.setAttribute('aria-pressed', String(f === 'all'));
+  E.evCrit.setAttribute('aria-pressed', String(f === 'crit'));
+  renderEvents();
+}
+
+// Wires the limit controls and the event list, and restores the remembered choices. Called from init().
+function bindLimits() {
+  var v;
+  E.limitsBtn = $('limitsBtn');
+  E.limitsDlg = $('limitsDlg');
+  E.limitsBody = $('limitsBody');
+  E.limitsErr = $('limitsErr');
+  E.limitsNote = $('limitsNote');
+  E.limitsSave = $('limitsSave');
+  E.limitsReset = $('limitsReset');
+  E.limitsCancel = $('limitsCancel');
+  E.limitsX = $('limitsX');
+  E.limLines = $('limLines');
+  E.soundSel = $('soundSel');
+  E.evList = $('evList');
+  E.evEmpty = $('evEmpty');
+  E.evCount = $('evCount');
+  E.evAll = $('evAll');
+  E.evCrit = $('evCrit');
+  E.evBox = document.createElement('div');
+  E.evBox.className = 'evlist';
+  E.evList.appendChild(E.evBox);
+  // the list shows 60 rows; this button adds 60 more (up to EV_MAX_ROWS). Rows are inserted above it.
+  E.evMore = document.createElement('button');
+  E.evMore.type = 'button';
+  E.evMore.className = 'evmore';
+  E.evMore.hidden = true;
+  E.evMore.addEventListener('click', function () {
+    LIM.showCount = Math.min(EV_MAX_ROWS, LIM.showCount + 60);
+    renderEvents();
+  });
+  E.evList.appendChild(E.evMore);
+
+  v = loadLS(LS_KEY.lines);
+  LIM.lines = v !== 'off';
+  v = loadLS(LS_KEY.sound);
+  LIM.sound = (v === 'crit' || v === 'all') ? v : 'off';
+  E.soundSel.value = LIM.sound;
+  E.limLines.setAttribute('aria-pressed', String(LIM.lines));
+  E.limLines.classList.toggle('on', LIM.lines);
+
+  E.limLines.addEventListener('click', function () {
+    LIM.lines = !LIM.lines;
+    saveLS(LS_KEY.lines, LIM.lines ? 'on' : 'off');
+    E.limLines.setAttribute('aria-pressed', String(LIM.lines));
+    E.limLines.classList.toggle('on', LIM.lines);
+    S.dirty = true;
+  });
+  E.soundSel.addEventListener('change', soundChanged);
+  E.limitsBtn.addEventListener('click', openLimits);
+  E.limitsCancel.addEventListener('click', function () { E.limitsDlg.close(); });
+  E.limitsX.addEventListener('click', function () { E.limitsDlg.close(); });
+  E.limitsSave.addEventListener('click', onSave);
+  E.limitsReset.addEventListener('click', onReset);
+  E.limitsDlg.addEventListener('close', onDialogClose);
+  E.limitsBody.addEventListener('input', validateAll);
+  E.limitsBody.addEventListener('change', validateAll);
+  E.evAll.addEventListener('click', function () { setFilter('all'); });
+  E.evCrit.addEventListener('click', function () { setFilter('crit'); });
+  ensureTags();
+  renderEvents();
+}
+
+// ---------------------------------------------------------------- info popovers (T11)
+// ---- info data BEGIN (approved "info" texts, verbatim except gpuload.what)
+var INFO = {
+  tRouter: { title: "Ping to your router", what: "Worst round-trip time from this PC to your home router since the last sample, in ms. It shows the local link, not the internet.", game_effect: "Spikes here can cause stutter or brief freezes in any online game, since traffic passes through the router first. Usually harmless when it stays low and steady.", tip: "Check Wi-Fi signal first, then try a network cable or move closer to the router." },
+  tCf: { title: "Cloudflare DNS ping", what: "Worst round-trip time to Cloudflare's DNS server, 1.1.1.1, in ms. It is compared with Google's address to form the internet ping.", game_effect: "If only one of the two DNS pings is high, it is probably that server or its path, not your connection. If both are high, your connection may be the cause.", tip: "If high, check other downloads or streams, then restart the router and modem." },
+  tGoog: { title: "Google DNS ping", what: "Worst round-trip time to Google's DNS server, 8.8.8.8, in ms. Compared with Cloudflare, the lower of the two forms the internet ping.", game_effect: "If only one of the two DNS pings is high, it is probably that server or its path, not your connection. Do not compare with game ping.", tip: "If high, check other downloads or streams, then restart the router and modem." },
+  tGame: { title: "Game server ping", what: "Worst round-trip time to the match server since the last sample, in ms. It is a ping, not the game's own traffic, so treat it as a guide.", game_effect: "High or spiking ping can cause rubber-banding, delayed hits and sudden freezes. It often does not matter in turn-based or slow games, or when the reading stays low.", tip: "Compare with router ping: if both rise, check Wi-Fi first; if only this rises, look at the route." },
+  tBw: { title: "Upload and download", what: "Data this PC sends and receives right now, in Mbps, from all programs combined.", game_effect: "Heavy downloads, updates or uploads can fill the line and raise ping, jitter or loss while you play. A busy line matters only if the other readings also rise.", tip: "Pause cloud sync, updates and downloads while playing; check what is using the line." },
+  tWifi: { title: "Wi-Fi signal quality", what: "Windows Wi-Fi signal quality as a percentage, where 100 is about minus 50 dBm and 0 is about minus 100 dBm.", game_effect: "Weak Wi-Fi can cause ping spikes, jitter and loss, which may feel like rubber-banding. It usually matters little when the PC is on a cable.", tip: "Move closer to the router, or use a cable, and keep walls and metal objects out of the path." },
+  tPkt: { title: "Packet errors and resends", what: "Adapter errors and discarded packets, plus TCP resends counted by Windows. Many games use UDP, which these counters do not fully show.", game_effect: "Rising errors or resends can line up with stutter or delayed actions. Few errors on a steady line usually matter little.", tip: "Check whether the counts rise during play; if they do, update the Wi-Fi or network driver." },
+  tGpu: { title: "GPU load tile", what: "Percent of time the GPU was busy during each sample, shown on the GPU load tile. It is busy time, not frames per second.", game_effect: "A sudden drop from busy to quiet can match stutter, but a frame cap or a menu can cause the same drop. Near 100 percent is normal in demanding games.", tip: "Compare a drop with the game's frame-rate counter at the same moment." },
+  tGtemp: { title: "GPU temperature", what: "Core temperature of the graphics chip in degrees C, as reported by the NVIDIA driver. High heat can make the GPU slow itself down.", game_effect: "Long periods near the hot limit can lower clock speed and FPS. Short peaks often make no visible difference.", tip: "Clean the vents, use a hard flat surface, and check the throttle reasons if it stays high." },
+  tVram: { title: "Video memory (VRAM)", what: "Share of the GPU's video memory in use by all programs, not just the game. Full video memory can force data into slower system memory.", game_effect: "When video memory is nearly full, textures may load late or stutter appears, especially when moving fast in a level. Usually fine when the game settings keep use well below the limit.", tip: "Close browsers and streaming apps, and lower texture or resolution settings in the game." },
+  tCpu: { title: "CPU busy", what: "Share of all CPU threads that are busy, in percent. A reading can look low while one game thread is maxed out.", game_effect: "Games with busy main threads can stutter or drop FPS when the CPU is pinned, which may also look like lag. Brief spikes during loading or background tasks often do not matter.", tip: "Close background apps and launchers, and check which process uses the most CPU in Task Manager." },
+  tRam: { title: "Memory (RAM) in use", what: "Share of the system memory in use by all programs. Windows also uses spare memory as cache, so high use is not always a problem.", game_effect: "When memory runs short, Windows swaps to disk, which can cause long freezes or stutter. Steady use under about 85 percent is often fine.", tip: "Close browsers, chat apps and other heavy programs before launching the game." },
+  latency: { title: "Latency chart (ping)", what: "A chart of three ping lines: router, internet (the lower of the two DNS pings) and match server, if one is set. Small x marks show lost pings.", game_effect: "If all lines rise together, the connection or Wi-Fi may be the cause. If only the match server line rises, its path is more likely. Spikes can cause rubber-banding.", tip: "Look for lines rising together, and x marks that appear at the same time." },
+  lagcheck: { title: "Automatic lag summary", what: "An automatic summary of the last 30 seconds: rules on ping, loss, link and PC readings, plus the limits crossed. Match server is covered only if set.", game_effect: "Lag can come from the network, the PC or the game itself. A finding points to a likely area, not proof. A no-problem result can still miss short stutters and frame-rate problems.", tip: "Set the match server address, then read the summary right after a lag moment." },
+  events: { title: "Event log", what: "A list of moments when a reading went past its warning or critical limit, with the time and value. Use it to find patterns.", game_effect: "A limit crossing can line up with rubber-banding or stutter, but it does not prove the game felt it. Events with no lag are often harmless.", tip: "Look at events just before a lag moment first; then open the matching info entry." },
+  bandwidth: { title: "Traffic speed now", what: "How many megabits per second this PC is sending and receiving right now. It is the traffic rate, not the line's advertised speed.", game_effect: "A busy line can add delay and loss for every app sharing it. Modest traffic usually does not matter; a full line during a match often does.", tip: "Check what is downloading or uploading, and pause it during matches." },
+  gpuload: { title: "GPU load", what: "Share of time the GPU was busy, and how much video memory is in use, both in percent. Busy time is not frames per second.", game_effect: "A drop from busy to quiet right after a heavy scene can match a stutter, but a frame cap or menu can cause the same reading. Often harmless when the game is smooth.", tip: "Compare drops with the game's frame-rate counter; a steady frame cap is usually not a fault." },
+  cpuload: { title: "CPU and RAM chart", what: "A chart with two lines: CPU load, which is the share of all CPU threads busy, and RAM used, the share of system memory in use.", game_effect: "Sustained high CPU load can leave no spare time for the game and cause stutter. Brief peaks during loading usually do not matter. RAM near its limit may cause freezes.", tip: "If both lines climb together, check background programs and memory use first." },
+  gputemp: { title: "GPU heat and slowdown", what: "Graphics chip temperature in degrees C, read from the NVIDIA driver each sample. The chip slows itself at a hot limit that varies by card and maker.", game_effect: "Near the hot limit, the GPU may lower its clock speed, which can lower FPS and make frame timing uneven. Brief peaks often pass without a visible effect.", tip: "Improve airflow around the computer and check the power and throttle readings." },
+  gpupower: { title: "GPU power and cap", what: "The GPU's power draw and its power cap, as reported by the NVIDIA driver. Many laptops are capped by design, so a cap alone is not a fault.", game_effect: "A power cap can lower GPU speed and FPS in heavy scenes. It does not matter when FPS is already fine, or when the game is limited by the CPU.", tip: "On a laptop, use the performance mode and plug in the power adapter, then re-check." },
+  cputhreads: { title: "Per-thread CPU panel", what: "A panel with one bar per logical processor. The total CPU reading averages them, so one full bar moves the total only a little.", game_effect: "A game's main thread can fill one bar while the total looks low, and that can cause stutter or lower FPS. Windows may move the thread between processors.", tip: "Watch this panel in play; one bar pinned while the rest stay low may point to the main thread." },
+  p95: { title: "95th percentile ping", what: "The ping that 95 percent of pings in the last 30 seconds stayed under. It skips the rare worst spikes, so it shows how often a ping is slow.", game_effect: "A high 95th percentile means one ping in twenty or more is slow, which can feel like steady lag. Rare spikes alone usually leave it low.", tip: "If it is high, check Wi-Fi and the router ping first; then the game server route." },
+  jitter: { title: "Jitter (ping variation)", what: "Average change between consecutive pings over 30 seconds, in ms, using the lower of the two internet targets. Steady pings give low jitter.", game_effect: "High jitter can make movement and hits feel uneven, and may cause voice chat to break up. Small jitter usually matters little in slow games.", tip: "Check Wi-Fi and background downloads first; a cable usually steadies the reading." },
+  loss: { title: "Packet loss", what: "Share of pings with no reply in the last 30 seconds, in percent. Internet loss uses the lower of the two public DNS targets.", game_effect: "Lost packets can cause rubber-banding or missed hits in some games. Ping loss is a proxy, so a tiny loss rarely matters on its own.", tip: "Check the game server loss reading, and whether Wi-Fi was weak at the same time." },
+  throttle: { title: "Why the GPU slows", what: "NVIDIA's reasons for limiting GPU clock speed, such as power cap, thermal or reliability limits, as reported by the driver.", game_effect: "A thermal or power limit can lower FPS in heavy scenes, and may show as stutter. On laptops a power cap or reliability limit is normal, so it often does not matter.", tip: "If a thermal limit is active, improve airflow and check the room temperature first." },
+  dpc: { title: "Driver DPC time", what: "Share of all CPU time spent in driver deferred procedure calls (DPC), in percent. Network, audio and graphics drivers often use them.", game_effect: "High DPC time or long DPC delays can cause audio crackles, mouse or input lag, or stutter in games. A low, steady value usually means no problem.", tip: "Update network, Wi-Fi, audio and graphics drivers first; these are common DPC sources." }
+};
+// The metrics each popover lists under "Your limits" (the server's metric ids; live values come from the config).
+var INFO_LIMITS = {
+  tRouter: ['ping_router'],
+  tCf: ['ping_internet', 'jitter_internet', 'loss_internet'],
+  tGoog: ['ping_internet', 'jitter_internet', 'loss_internet'],
+  tGame: ['ping_game', 'loss_game'],
+  tBw: ['up_mbps', 'down_mbps'],
+  bandwidth: ['up_mbps', 'down_mbps'],
+  tWifi: ['wifi_signal'],
+  tGpu: ['gpu_drop'],
+  tGtemp: ['gpu_temp'],
+  gputemp: ['gpu_temp'],
+  tVram: ['vram_pct'],
+  tCpu: ['cpu_total', 'dpc_pct'],
+  tRam: ['ram_pct'],
+  latency: ['ping_router', 'ping_internet', 'ping_game'],
+  gpuload: ['gpu_drop', 'vram_pct'],
+  cpuload: ['cpu_total', 'ram_pct']
+};
+// The short entries each ping tile and the CPU tile also show under "Also on this tile".
+var INFO_ALSO = {
+  tRouter: ['p95', 'jitter', 'loss'],
+  tCf: ['p95', 'jitter', 'loss'],
+  tGoog: ['p95', 'jitter', 'loss'],
+  tGame: ['p95', 'jitter', 'loss'],
+  tCpu: ['dpc']
+};
+// One "Your limits" line from the server's settings (pure: no DOM).
+//   off when the metric is disabled; "possible stutter below X %" for gpu_drop; otherwise
+//   "warn X, critical Y unit", or "warn X unit, warning only" when there is no critical value.
+function limitLine(mid, meta, cfg) {
+  var m = meta && hasKey(meta, mid) ? meta[mid] : null;
+  var c = cfg && cfg.metrics && hasKey(cfg.metrics, mid) ? cfg.metrics[mid] : null;
+  var label = m && m.label ? m.label : mid, unit = m && m.unit ? ' ' + m.unit : '';
+  if (!c) return label + ': waiting for the monitor';
+  if (!c.enabled || !isNum(c.warn)) return label + ': off';
+  if (mid === 'gpu_drop') return label + ': possible stutter below ' + fmtV(c.warn) + unit;
+  if (isNum(c.crit)) return label + ': warn ' + fmtV(c.warn) + ', critical ' + fmtV(c.crit) + unit;
+  return label + ': warn ' + fmtV(c.warn) + unit + ', warning only';
+}
+// ---- info data END
+
+// The open popover: its opener button, the entry id and the "Your limits" list (null when none).
+var IP = { btn: null, id: '', limits: null };
+function infoOpen() { return IP.btn !== null; }
+function infoSec(heading) {
+  var sec = document.createElement('section'), h = document.createElement('h4');
+  h.textContent = heading;
+  sec.appendChild(h);
+  return sec;
+}
+function infoText(parent, text) {
+  var p = document.createElement('p');
+  p.textContent = text;
+  parent.appendChild(p);
+}
+// The "Your limits" lines of the open popover, from the server's current settings.
+function fillInfoLimits() {
+  var ul = IP.limits, mids, i, li;
+  if (!ul) return;
+  mids = hasKey(INFO_LIMITS, IP.id) ? INFO_LIMITS[IP.id] : [];
+  while (ul.firstChild) ul.removeChild(ul.firstChild);
+  for (i = 0; i < mids.length; i++) {
+    li = document.createElement('li');
+    li.textContent = limitLine(mids[i], LIM.meta, LIM.cfg);
+    ul.appendChild(li);
+  }
+}
+// Builds the popover for one entry. Runs on open only; the data render never touches it.
+function buildInfo(id) {
+  var e = INFO[id], body = E.infoBody, sec, alsos, i, a, ent, t;
+  setText(E.infoTitle, e.title);
+  while (body.firstChild) body.removeChild(body.firstChild);
+  sec = infoSec('What it is'); infoText(sec, e.what); body.appendChild(sec);
+  sec = infoSec('How it can affect your game'); infoText(sec, e.game_effect); body.appendChild(sec);
+  sec = infoSec('Check first'); infoText(sec, e.tip); body.appendChild(sec);
+  IP.limits = null;
+  if (hasKey(INFO_LIMITS, id)) {
+    sec = infoSec('Your limits');
+    IP.limits = document.createElement('ul');
+    sec.appendChild(IP.limits);
+    body.appendChild(sec);
+    fillInfoLimits();
+  }
+  alsos = hasKey(INFO_ALSO, id) ? INFO_ALSO[id] : [];
+  if (alsos.length) {
+    sec = infoSec('Also on this tile');
+    for (i = 0; i < alsos.length; i++) {
+      a = INFO[alsos[i]];
+      ent = document.createElement('div');
+      ent.className = 'also';
+      t = document.createElement('p');
+      t.className = 'also-t';
+      t.textContent = a.title;
+      ent.appendChild(t);
+      infoText(ent, a.what);
+      infoText(ent, a.game_effect);
+      infoText(ent, a.tip);
+      sec.appendChild(ent);
+    }
+    body.appendChild(sec);
+  }
+  body.scrollTop = 0;
+}
+// Places the popover beside its button: below it, else above, else as high as fits; kept inside the viewport
+// horizontally. The popover is absolute in page coordinates, so it moves with the page after it opens.
+function placeInfo() {
+  var btn = IP.btn, pop = E.infoPop, r, vw, vh, w, h, left, top, below;
+  if (!btn || pop.hidden) return;
+  r = btn.getBoundingClientRect();
+  vw = document.documentElement.clientWidth || window.innerWidth;
+  vh = window.innerHeight;
+  w = pop.offsetWidth;
+  h = Math.min(pop.offsetHeight, vh - 16);
+  left = clampNum(r.left + r.width / 2 - w / 2, 8, Math.max(8, vw - w - 8));
+  below = r.bottom + 6;
+  if (below + h <= vh - 8) top = below;
+  else if (r.top - 6 - h >= 8) top = r.top - 6 - h;
+  else top = Math.max(8, Math.min(below, vh - 8 - h));
+  pop.style.left = (left + window.pageXOffset) + 'px';
+  pop.style.top = (top + window.pageYOffset) + 'px';
+}
+function openInfo(btn) {
+  var id = btn.getAttribute('data-info');
+  if (!hasKey(INFO, id)) return;
+  if (IP.btn) IP.btn.setAttribute('aria-expanded', 'false');
+  IP.btn = btn;
+  IP.id = id;
+  btn.setAttribute('aria-expanded', 'true');
+  buildInfo(id);
+  E.infoPop.hidden = false;
+  placeInfo();
+  E.infoPop.focus({ preventScroll: true });
+}
+// refocus: Escape, the close button and a second click on the same i return focus to that button.
+// An outside click does not move focus.
+function closeInfo(refocus) {
+  var btn = IP.btn;
+  if (!btn) return;
+  IP.btn = null;
+  IP.id = '';
+  IP.limits = null;
+  btn.setAttribute('aria-expanded', 'false');
+  E.infoPop.hidden = true;
+  if (refocus) btn.focus({ preventScroll: true });
+}
+function onInfoClick(e) {
+  var btn = e.currentTarget;
+  if (IP.btn === btn) closeInfo(true);
+  else openInfo(btn);
+}
+// The server's settings changed (hello or thresholds): only the open popover's limit lines follow.
+function refreshInfo() {
+  if (!infoOpen()) return;
+  fillInfoLimits();
+  placeInfo();
+}
+function bindInfo() {
+  var btns = document.querySelectorAll('button.info'), i;
+  E.infoPop = $('infoPop');
+  E.infoTitle = $('infoTitle');
+  E.infoBody = $('infoBody');
+  E.infoClose = $('infoClose');
+  for (i = 0; i < btns.length; i++) btns[i].addEventListener('click', onInfoClick);
+  E.infoClose.addEventListener('click', function () { closeInfo(true); });
+  // a click outside the popover and the i buttons closes it; the i buttons handle their own clicks
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!infoOpen()) return;
+    if (E.infoPop.contains(t)) return;
+    if (t && t.closest && t.closest('button.info')) return;
+    closeInfo(false);
+  });
+  window.addEventListener('resize', function () { if (infoOpen()) placeInfo(); });
+}
+
+// ---------------------------------------------------------------- connection
+function send(obj) {
+  var ws = S.ws;
+  if (!ws || ws.readyState !== 1) return false;
+  try { ws.send(JSON.stringify(obj)); return true; } catch (e) { return false; }
+}
+
+function refreshStatus() {
+  var st = currentStatus();
+  if (st === S.status) return;
+  S.status = st;
+  E.status.className = 'status ' + (st === 'Live' ? 'st-live' : (st === 'Stalled' ? 'st-stalled' : 'st-reconnecting'));
+  setText(E.statusText, st);
+  document.body.classList.toggle('dim', st !== 'Live');
+}
+
+function scheduleRetry() {
+  var delay;
+  if (S.retryTimer) return;
+  delay = S.retryMs;
+  S.retryMs = Math.min(5000, S.retryMs * 2);
+  S.retryTimer = setTimeout(function () { S.retryTimer = 0; connect(); }, delay);
+}
+
+function connect() {
+  var ws, state;
+  if (S.ws) {
+    state = S.ws.readyState;
+    if (state === 0 || state === 1) return;   // never two sockets at once
+  }
+  try {
+    ws = new WebSocket('ws://' + location.host + '/ws');
+  } catch (e) {
+    scheduleRetry();
+    return;
+  }
+  S.ws = ws;
+  ws.onopen = function () {
+    if (S.ws !== ws) return;
+    S.connected = true;
+    S.retryMs = 500;
+    S.lastSampleAt = nowMs();
+    S.dirty = true;
+    refreshStatus();
+  };
+  ws.onmessage = function (ev) {
+    if (S.ws !== ws) return;
+    handleMessage(ev.data);
+  };
+  ws.onclose = function () {
+    if (S.ws !== ws) return;
+    S.ws = null;
+    S.connected = false;
+    S.dirty = true;
+    refreshStatus();
+    scheduleRetry();
+  };
+  ws.onerror = function () { /* onclose follows */ };
+}
+
+// ---------------------------------------------------------------- server messages
+function formatInterval(ms) { return ms >= 1000 ? (ms / 1000) + ' s' : ms + ' ms'; }
+
+function syncRefresh() {
+  var box = E.refreshBtns, ms = S.intervalMs, extra, btns, i, b;
+  extra = box.querySelector('button[data-extra]');
+  if (REFRESH.indexOf(ms) < 0) {
+    if (!extra) {
+      extra = document.createElement('button');
+      extra.type = 'button';
+      extra.setAttribute('data-extra', '1');
+      extra.setAttribute('data-ms', String(ms));
+      extra.addEventListener('click', onRefreshClick);
+      box.appendChild(extra);
+    }
+    extra.setAttribute('data-ms', String(ms));
+    setText(extra, formatInterval(ms));
+  } else if (extra) {
+    box.removeChild(extra);
+  }
+  btns = box.querySelectorAll('button[data-ms]');
+  for (i = 0; i < btns.length; i++) {
+    b = btns[i];
+    b.setAttribute('aria-pressed', String(Number(b.getAttribute('data-ms')) === ms));
+  }
+}
+
+function onRefreshClick(e) {
+  var ms = Number(e.currentTarget.getAttribute('data-ms'));
+  send({ type: 'set_interval', interval_ms: ms });   // the shown value changes when the server confirms
+}
+
+function showGameError(text) { setText(E.gameErr, text || ''); }
+
+function setGameIp(ip) {
+  S.gameIp = (typeof ip === 'string' && ip) ? ip : null;
+  if (document.activeElement !== E.gameIp) {
+    E.gameIp.value = S.gameIp || '';
+  }
+}
+
+function handleMessage(raw) {
+  var msg;
+  try { msg = JSON.parse(raw); } catch (e) { return; }
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'hello') {
+    S.hello = msg;
+    setDemo(msg.demo === true);
+    if (isNum(msg.ttl_s) && msg.ttl_s > 0) S.ttlS = msg.ttl_s;
+    if (isNum(msg.interval_ms)) { S.intervalMs = msg.interval_ms; syncRefresh(); }
+    if (msg.net && msg.net.targets) setGameIp(msg.net.targets.game);
+    if (msg.thresholds) helloThresholds(msg.thresholds);
+    S.dirty = true;
+  } else if (msg.type === 'history') {
+    setHistory(msg.samples);
+    S.dirty = true;
+  } else if (msg.type === 'sample') {
+    ingest(msg.sample);
+    if (Array.isArray(msg.diagnosis)) S.diagnosis = msg.diagnosis;
+    S.dirty = true;
+  } else if (msg.type === 'config') {
+    if (isNum(msg.interval_ms)) { S.intervalMs = msg.interval_ms; syncRefresh(); }
+    setGameIp(msg.game_server);
+    showGameError('');
+    S.dirty = true;
+  } else if (msg.type === 'events') {
+    applyEvents(msg);
+  } else if (msg.type === 'thresholds') {
+    applyThresholds(msg);
+  } else if (msg.type === 'error') {
+    // a refusal of our own save goes to the dialog; anything else to the match server line
+    if (dlgOpen()) {
+      LIM.saving = null;
+      setText(E.limitsErr, String(msg.message || 'Error'));
+      validateAll();
+    } else {
+      showGameError(String(msg.message || 'Error'));
+    }
+  }
+}
+
+// hello.demo: true only when the server serves made-up data. The badge has no close button; the title gets a suffix.
+var BASE_TITLE = 'Live Resource Monitor';
+function setDemo(on) {
+  if (E.demoBadge) E.demoBadge.hidden = !on;
+  document.title = on ? BASE_TITLE + ' (demo)' : BASE_TITLE;
+}
+
+// hello.thresholds: the settings, the defaults, the metric ranges and the load warning (shown in the events panel).
+function helloThresholds(t) {
+  LIM.meta = t.metrics && typeof t.metrics === 'object' ? t.metrics : null;
+  LIM.defaults = t.defaults && typeof t.defaults === 'object' ? t.defaults : null;
+  LIM.cfg = t.config && typeof t.config === 'object' ? t.config : null;
+  LIM.warning = typeof t.warning === 'string' && t.warning ? t.warning : null;
+  LIM.rowsStale = true;
+  if (!E.evWarn) {
+    E.evWarn = document.createElement('p');
+    E.evWarn.className = 'errmsg';
+    E.evList.insertBefore(E.evWarn, E.evBox);
+  }
+  setText(E.evWarn, LIM.warning || '');
+  E.evWarn.hidden = !LIM.warning;
+  if (E.limitsBtn) E.limitsBtn.title = LIM.warning || 'Warning and critical limits';
+  if (dlgOpen()) { buildLimitRows(); validateAll(); }
+  refreshInfo();
+}
+
+// ---------------------------------------------------------------- controls
+function submitGame() {
+  var ip = E.gameIp.value.trim();
+  if (!ip) { showGameError('Enter an IPv4 address, for example 1.2.3.4.'); return; }
+  if (!send({ type: 'set_game_server', ip: ip })) showGameError('Not connected.');
+}
+function clearGame() {
+  if (!send({ type: 'set_game_server', ip: null })) showGameError('Not connected.');
+}
+
+function init() {
+  var i, b, ms, btns, k, ids, el, ro, mq;
+  E = {
+    status: $('status'), statusText: $('statusText'), demoBadge: $('demoBadge'),
+    refreshBtns: $('refreshBtns'), pauseBtn: $('pauseBtn'),
+    findings: $('findList'), findingsEmpty: $('findingsEmpty'),
+    gameIp: $('gameIp'), gameSet: $('gameSet'), gameClear: $('gameClear'), gameErr: $('gameErr'),
+    threads: $('threads'), throttle: $('throttle'),
+    tblDetails: $('tblDetails'), tblWrap: $('tblWrap'), footer: $('footer')
+  };
+  readTheme();
+
+  // stat strip
+  ids = { router: 'tRouter', cf: 'tCf', goog: 'tGoog', game: 'tGame', bw: 'tBw', wifi: 'tWifi', pkt: 'tPkt',
+    gpu: 'tGpu', gtemp: 'tGtemp', vram: 'tVram', cpu: 'tCpu', ram: 'tRam' };
+  for (k in ids) {
+    if (!Object.prototype.hasOwnProperty.call(ids, k)) continue;
+    el = $(ids[k]);
+    ST[k] = { el: el, big: el.querySelector('.big'), sub: el.querySelector('.sub'),
+      tag: el.querySelector('.tag'), spark: el.querySelector('canvas.spark') };
+  }
+  for (k in SPARK_DEF) {
+    if (!Object.prototype.hasOwnProperty.call(SPARK_DEF, k)) continue;
+    SPARKS.push({ key: k, canvas: ST[k].spark, ctx: ST[k].spark.getContext('2d'),
+      get: SPARK_DEF[k].get, mode: SPARK_DEF[k].mode, w: 0, h: 0, dpr: 1 });
+  }
+
+  // window buttons
+  btns = document.querySelectorAll('button[data-win]');
+  for (i = 0; i < btns.length; i++) {
+    b = btns[i];
+    b.addEventListener('click', (function (btn) {
+      return function () {
+        S.winS = Number(btn.getAttribute('data-win'));
+        var all = document.querySelectorAll('button[data-win]'), j;
+        for (j = 0; j < all.length; j++) all[j].setAttribute('aria-pressed', String(all[j] === btn));
+        S.dirty = true;
+      };
+    })(b));
+    b.setAttribute('aria-pressed', String(Number(b.getAttribute('data-win')) === S.winS));
+  }
+
+  // refresh buttons
+  for (i = 0; i < REFRESH.length; i++) {
+    ms = REFRESH[i];
+    b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('data-ms', String(ms));
+    b.textContent = formatInterval(ms);
+    b.addEventListener('click', onRefreshClick);
+    E.refreshBtns.appendChild(b);
+  }
+  syncRefresh();
+
+  // pause
+  E.pauseBtn.addEventListener('click', function () { setPaused(!S.paused); });
+
+  // Escape closes an open info popover first; otherwise it clears the shared crosshair and the event selection
+  // (the dialog handles its own Escape)
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || dlgOpen()) return;
+    if (infoOpen()) { closeInfo(true); return; }
+    setCursor(null, null);
+    if (LIM.selId !== null) { LIM.selId = null; markLayers(); renderEvents(); }
+  });
+
+  // match server
+  E.gameSet.addEventListener('click', submitGame);
+  E.gameClear.addEventListener('click', clearGame);
+  E.gameIp.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); submitGame(); }
+  });
+
+  // table: rendered only while open
+  E.tblDetails.addEventListener('toggle', function () {
+    S.tableOpen = E.tblDetails.open;
+    S.dirty = true;
+  });
+
+  bindLimits();
+  bindInfo();
+  createCharts();
+
+  // redraw on resize (charts and sparklines), on return to the page, and on OS theme change
+  if (window.ResizeObserver) {
+    ro = new ResizeObserver(function () { S.dirty = true; });
+    for (i = 0; i < CHARTS.length; i++) ro.observe(CHARTS[i].box);
+    for (i = 0; i < SPARKS.length; i++) ro.observe(SPARKS[i].canvas);
+  }
+  document.addEventListener('visibilitychange', function () { S.dirty = true; });
+  // scrolling moves the charts on the page: refresh their cached positions (no render, no pointer path)
+  window.addEventListener('scroll', function () {
+    var k;
+    for (k = 0; k < CHARTS.length; k++) CHARTS[k].refreshRect();
+  }, { passive: true });
+  if (window.matchMedia) {
+    mq = window.matchMedia('(prefers-color-scheme: dark)');
+    if (mq.addEventListener) mq.addEventListener('change', function () { THEME.stale = true; S.dirty = true; });
+    else if (mq.addListener) mq.addListener(function () { THEME.stale = true; S.dirty = true; });
+  }
+
+  layInit();
+  S.dirty = true;
+  refreshStatus();
+  setInterval(refreshStatus, 250);
+  connect();
+  window.requestAnimationFrame(frame);
+}
+
+// ---------------------------------------------------------------- test hooks (the gate uses these names)
+window.liveResourceMonitor = {
+  bucketMax: bucketMax,
+  ingest: function (sample) { return ingest(sample); },
+  count: function () { return S.samples.length; },
+  span: function () { return S.samples.length < 2 ? 0 : S.samples[S.samples.length - 1].t - S.samples[0].t; },
+  latest: function () { return latestSample(); },
+  renderNow: function () { return renderAll(); },
+  status: function () { return currentStatus(); },
+  // limits: the client's events (copies, oldest start first), the settings, the pins and lines as drawn
+  // on the last render, and the number of beeps played
+  events: function () { return LIM.events.map(copyEv); },
+  limits: function () { return LIM.cfg ? JSON.parse(JSON.stringify(LIM.cfg)) : null; },
+  pins: function () {
+    var out = [], k, j, cc, p;
+    for (k = 0; k < CHARTS.length; k++) {
+      cc = CHARTS[k].cache;
+      if (!cc || !cc.pins) continue;
+      for (j = 0; j < cc.pins.length; j++) {
+        p = cc.pins[j];
+        out.push({ chart: CHARTS[k].o.canvas, ids: p.ids.slice(), x: p.x, y: p.y, level: p.level });
+      }
+    }
+    return out;
+  },
+  lines: function () {
+    var out = [], k, j, cc, ln;
+    for (k = 0; k < CHARTS.length; k++) {
+      cc = CHARTS[k].cache;
+      if (!cc) continue;
+      for (j = 0; j < cc.lines.length; j++) {
+        ln = cc.lines[j];
+        out.push({ chart: CHARTS[k].o.canvas, metric: ln.mid, level: ln.level, value: ln.value,
+          drawn: !!ln.drawn, y: CHARTS[k].yOf(ln.value) });
+      }
+    }
+    return out;
+  },
+  beeps: function () { return LIM.beeps; },
+  // the layout: whether the library is loaded, whether the grid is in use and whether it is being edited, and the blocks
+  layout: layHook,
+  // the info popover text for one entry (title, what, game_effect, tip), or null
+  info: function (id) {
+    var e = hasKey(INFO, id) ? INFO[id] : null;
+    return e ? { title: e.title, what: e.what, game_effect: e.game_effect, tip: e.tip } : null;
+  },
+  // cursor time (ms) drawn on each time chart, in the order cLat, cBw, cGpu, cCpu, cGtemp, cGpow; null where none
+  cursorTimes: function () {
+    var order = [charts.lat, charts.bw, charts.gpu, charts.cpu, charts.gtemp, charts.gpow], out = [], k, cc, T = S.cursorT;
+    for (k = 0; k < order.length; k++) {
+      cc = order[k].cache;
+      out.push(cc && T !== null && T >= cc.t0 && T <= cc.t1 ? T : null);
+    }
+    return out;
+  }
+};
+
+// ---------------------------------------------------------------- layout: geometry and saved value (pure)
+// BEGIN layout pure: no DOM. The layout checks in the test run read this text.
+var LAYOUT_KEY = 'live-resource-monitor.layout';
+var LAY_COLS = 12;                 // grid columns
+var LAY_CELL_PX = 8;               // one grid row
+var LAY_MARGIN_PX = 4;             // a block sits this far inside its cells: 8 px between blocks, as in the CSS layout
+var LAY_TILE_ROWS = 11;            // a stat tile: 80 px (its content needs 77 px)
+var LAY_PANEL_ROWS = 25;           // a panel: 192 px (190 px in the CSS layout)
+var LAY_PANEL_ROWS_TALL = 31;      // 240 px when the window is at least 950 px high, as in the CSS layout
+var LAY_PANEL_MIN_ROWS = 20;       // 152 px: room for a usable plot
+var LAY_MAX_ROWS = 200;            // a block's largest height, the grid's maxH: 1592 px (a chart filling a 1440 px window fits)
+var LAY_GRID_ROWS = 500;           // the most rows of the grid, the grid's maxRow: 4000 px (every block in one column fits)
+var LAY_TILE_IDS = ['tRouter', 'tCf', 'tGoog', 'tGame', 'tBw', 'tWifi', 'tPkt', 'tGpu', 'tGtemp', 'tVram', 'tCpu', 'tRam'];
+var LAY_PANEL_IDS = ['p-lat', 'p-ev', 'p-lag', 'p-bw', 'p-gpu', 'p-cpu', 'p-gtemp', 'p-gpow', 'p-thr'];
+// Panels in the default layout at 1200 px and wider: [id, row, first column, columns]
+var LAY_PANEL_PLACE = [
+  ['p-lat', 0, 0, 6], ['p-ev', 0, 6, 3], ['p-lag', 0, 9, 3],
+  ['p-bw', 1, 0, 4], ['p-gpu', 1, 4, 4], ['p-cpu', 1, 8, 4],
+  ['p-gtemp', 2, 0, 4], ['p-gpow', 2, 4, 4], ['p-thr', 2, 8, 4]
+];
+function layKind(id) {
+  if (LAY_TILE_IDS.indexOf(id) !== -1) return 'tile';
+  if (LAY_PANEL_IDS.indexOf(id) !== -1) return 'panel';
+  return null;
+}
+// Smallest width. A tile is one column at 1400 px and wider and two columns below, which is its default there.
+// layMinW(id, true) is the smallest width at any window width (used to check a saved value).
+function layMinW(id, wide14) {
+  if (layKind(id) === 'panel') return 3;
+  return wide14 ? 1 : 2;
+}
+function layMinH(id) { return layKind(id) === 'panel' ? LAY_PANEL_MIN_ROWS : LAY_TILE_ROWS; }
+// The default layout: tiles six per row (two rows) from 1200 to 1399 px, twelve per row (one row) from 1400 px.
+function layDefaults(wide14, tall) {
+  var tileCols = wide14 ? 1 : 2, perRow = LAY_COLS / tileCols, out = [], top, ph, i, p;
+  top = Math.ceil(LAY_TILE_IDS.length / perRow) * LAY_TILE_ROWS;
+  ph = tall ? LAY_PANEL_ROWS_TALL : LAY_PANEL_ROWS;
+  for (i = 0; i < LAY_TILE_IDS.length; i++) {
+    out.push({ id: LAY_TILE_IDS[i], x: (i % perRow) * tileCols, y: Math.floor(i / perRow) * LAY_TILE_ROWS,
+      w: tileCols, h: LAY_TILE_ROWS });
+  }
+  for (i = 0; i < LAY_PANEL_PLACE.length; i++) {
+    p = LAY_PANEL_PLACE[i];
+    out.push({ id: p[0], x: p[2], y: top + p[1] * ph, w: p[3], h: ph });
+  }
+  return out;
+}
+function layIsInt(v) { return typeof v === 'number' && isFinite(v) && Math.floor(v) === v; }
+// The saved value as a list of blocks, or null when it is not exactly this version. Any doubt gives null.
+function layCheck(obj) {
+  var i, it, seen = {}, out = [], n;
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  if (obj.v !== 1 || !Array.isArray(obj.items) || Object.keys(obj).sort().join(',') !== 'items,v') return null;
+  n = obj.items.length;
+  if (n > LAY_TILE_IDS.length + LAY_PANEL_IDS.length) return null;
+  for (i = 0; i < n; i++) {
+    it = obj.items[i];
+    if (!it || typeof it !== 'object' || Array.isArray(it)) return null;
+    if (Object.keys(it).sort().join(',') !== 'h,id,w,x,y') return null;
+    if (typeof it.id !== 'string' || layKind(it.id) === null) return null;
+    if (Object.prototype.hasOwnProperty.call(seen, it.id)) return null;
+    seen[it.id] = true;
+    if (!layIsInt(it.x) || !layIsInt(it.y) || !layIsInt(it.w) || !layIsInt(it.h)) return null;
+    if (it.x < 0 || it.y < 0) return null;
+    if (it.w < layMinW(it.id, true) || it.w > LAY_COLS || it.x + it.w > LAY_COLS) return null;
+    if (it.h < layMinH(it.id) || it.h > LAY_MAX_ROWS || it.y + it.h > LAY_GRID_ROWS) return null;
+    out.push({ id: it.id, x: it.x, y: it.y, w: it.w, h: it.h });
+  }
+  return out;
+}
+// A saved block brought within the limits of this width: at least its smallest size, inside the 12 columns.
+function layFit(it, wide14) {
+  var w = Math.max(it.w, layMinW(it.id, wide14)), h = Math.max(it.h, layMinH(it.id));
+  return { id: it.id, x: Math.max(0, Math.min(it.x, LAY_COLS - w)), y: it.y, w: w, h: h };
+}
+// The blocks to show: each saved block (fitted), and the default place of any block the saved value does not list.
+function layComplete(saved, wide14, tall) {
+  var defs = layDefaults(wide14, tall), have = {}, out = [], i;
+  for (i = 0; i < saved.length; i++) have[saved[i].id] = layFit(saved[i], wide14);
+  for (i = 0; i < defs.length; i++) {
+    out.push(Object.prototype.hasOwnProperty.call(have, defs[i].id) ? have[defs[i].id] : defs[i]);
+  }
+  return out;
+}
+// The blocks to show: the saved layout when there is one, otherwise the default.
+function layPlan(saved, wide14, tall) {
+  return saved ? layComplete(saved, wide14, tall) : layDefaults(wide14, tall);
+}
+// A text that is equal for two layouts with the same blocks at the same places, whatever their order.
+function layKey(items) {
+  return items.slice().sort(function (a, b) { return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0); })
+    .map(function (it) { return it.id + ':' + it.x + ',' + it.y + ',' + it.w + ',' + it.h; }).join(';');
+}
+// The stored text: {"v":1,"items":[{"id","x","y","w","h"}]} in page order.
+function layJson(items) {
+  return JSON.stringify({ v: 1, items: items.map(function (it) {
+    return { id: it.id, x: it.x, y: it.y, w: it.w, h: it.h };
+  }) });
+}
+// The block after one arrow key (Shift resizes it), or null when the key does nothing or the step is not allowed.
+function layStep(it, key, resize, wide14) {
+  var dx = 0, dy = 0, x = it.x, y = it.y, w = it.w, h = it.h;
+  if (key === 'ArrowLeft') dx = -1;
+  else if (key === 'ArrowRight') dx = 1;
+  else if (key === 'ArrowUp') dy = -1;
+  else if (key === 'ArrowDown') dy = 1;
+  else return null;
+  if (resize) { w += dx; h += dy; } else { x += dx; y += dy; }
+  if (x < 0 || y < 0) return null;
+  if (w < layMinW(it.id, wide14) || x + w > LAY_COLS) return null;
+  if (h < layMinH(it.id) || h > LAY_MAX_ROWS || y + h > LAY_GRID_ROWS) return null;
+  return { id: it.id, x: x, y: y, w: w, h: h };
+}
+// END layout pure
+
+// ---------------------------------------------------------------- layout: blocks in one grid (1200 px and wider)
+// GridStack (bundled, 14.1.0) moves and resizes the 21 blocks. It is attached to the existing elements; no HTML or
+// content is given to it. Below 1200 px the blocks stand in their CSS places and none of this runs.
+var LAY = {
+  available: false,   // the library and its stylesheet loaded
+  grid: null,         // the GridStack instance while the grid is in use
+  host: null,         // its container element
+  main: null, statsSec: null, panelsSec: null, tblBox: null,
+  blocks: [],         // { id, el, tile, home, name, origLabel, wrap }, in page order
+  editing: false,     // edit mode; kept while the grid stays in use
+  saved: null,        // the layout set on this page or stored in this browser; null for the default
+  last: '',           // key of the layout last read from the grid or stored: an unchanged layout stores nothing
+  pending: false,     // a block moved or was resized: refresh the cached chart positions in the next frame
+  notice: false       // the "Layout not saved" notice is showing
+};
+var LAY_HANDLE = '.ptitle, .stat';      // a press here starts a drag (a panel by its title row, a tile anywhere)
+var LAY_CANCEL = 'input,textarea,button,select,option,canvas,[contenteditable="true"],.ui-resizable-handle';
+var LAY_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+
+function layWide() { return window.innerWidth >= 1200; }
+function layWide14() { return window.innerWidth >= 1400; }
+function layTall() { return window.innerHeight >= 950; }
+
+// The stylesheet of the library is in use: the grid positions its blocks with it.
+function layStyled() {
+  var probe = document.createElement('div'), ok;
+  probe.className = 'grid-stack';
+  document.body.appendChild(probe);
+  ok = window.getComputedStyle(probe).position === 'relative';
+  document.body.removeChild(probe);
+  return ok;
+}
+// The saved value, checked. Null when there is none or it is not valid. Nothing is written here.
+function layLoad() {
+  var raw = loadLS(LAYOUT_KEY), obj;
+  if (raw === null) return null;
+  try { obj = JSON.parse(raw); } catch (e) { return null; }
+  return layCheck(obj);
+}
+function layForget() {
+  try { window.localStorage.removeItem(LAYOUT_KEY); } catch (e) { /* nothing stored */ }
+}
+// The blocks as {id, x, y, w, h} in page order, from each block's grid node. The node always holds all four values.
+// save() is not used: it leaves out any value equal to a block's minimum, so a block at its minimum lost w or h.
+// Null when a block has no node.
+function layRead() {
+  var out = [], i, b, n;
+  for (i = 0; i < LAY.blocks.length; i++) {
+    b = LAY.blocks[i];
+    n = b.wrap ? b.wrap.gridstackNode : null;
+    if (!n) return null;
+    out.push({ id: b.id, x: n.x, y: n.y, w: n.w, h: n.h });
+  }
+  return out;
+}
+function layItem(id) {
+  var items = layRead(), i;
+  if (!items) return null;
+  for (i = 0; i < items.length; i++) if (items[i].id === id) return items[i];
+  return null;
+}
+// The notice "Layout not saved" shows while the layout on screen could not be stored. It clears when a layout is stored
+// (or already matches the stored one) and on Reset. It is text only, beside the layout buttons, and takes no space.
+var LAY_NOTE = 'Layout not saved';
+function laySetNotice(on) {
+  LAY.notice = Boolean(on);
+  laySyncNotice();
+}
+function laySyncNotice() {
+  var note = $('layoutNote');
+  if (note) note.textContent = LAY.notice && LAY.grid !== null ? LAY_NOTE : '';
+}
+// Writes the stored layout. False when the browser refuses the write.
+function layWrite(text) {
+  try { window.localStorage.setItem(LAYOUT_KEY, text); return true; } catch (e) { return false; }
+}
+// A user change (drag, resize or key): store the layout if the page's own check accepts it, and only then. A layout
+// that cannot be read, fails the check or cannot be written shows the notice and keeps the stored value.
+function layNote() {
+  var items, checked, text, key;
+  if (!LAY.grid) return;
+  LAY.pending = true;
+  items = layRead();
+  checked = items ? layCheck({ v: 1, items: items }) : null;
+  if (!checked || layCheck(JSON.parse(layJson(checked))) === null) { laySetNotice(true); return; }
+  text = layJson(checked);
+  key = layKey(checked);
+  if (key === LAY.last) { laySetNotice(false); return; }   // the layout on screen is the one stored
+  if (!layWrite(text)) { laySetNotice(true); return; }
+  LAY.last = key;
+  LAY.saved = checked;
+  laySetNotice(false);
+}
+// A block's edit-mode state: focusable and named with the keys help (edit mode), or as the CSS layout has it.
+function layDecorate(b, on) {
+  var el = b.el;
+  if (on) {
+    el.tabIndex = 0;
+    el.setAttribute('aria-labelledby', b.name + ' layoutHelp');
+    if (b.tile) el.setAttribute('role', 'group');
+  } else {
+    el.removeAttribute('tabindex');
+    if (b.origLabel) el.setAttribute('aria-labelledby', b.origLabel);
+    else el.removeAttribute('aria-labelledby');
+    if (b.tile) el.removeAttribute('role');
+  }
+}
+// Builds the grid over the existing blocks: each block moves into its own grid item; nothing is re-created.
+// The grid starts locked; laySetEditing turns editing on.
+function layMount(items) {
+  var host = document.createElement('div'), grid, byId = {}, i, b, it, wrap;
+  for (i = 0; i < items.length; i++) byId[items[i].id] = items[i];
+  host.className = 'grid-stack lrm-grid';
+  LAY.main.insertBefore(host, LAY.tblBox);
+  grid = window.GridStack.init({
+    column: LAY_COLS, cellHeight: LAY_CELL_PX, cellHeightUnit: 'px', margin: LAY_MARGIN_PX, marginUnit: 'px',
+    auto: false, float: true, animate: false, minRow: 0, maxRow: LAY_GRID_ROWS, staticGrid: true,
+    alwaysShowResizeHandle: true, resizable: { handles: 'e,se,s,sw,w' },
+    handle: LAY_HANDLE, draggable: { handle: LAY_HANDLE, cancel: LAY_CANCEL, scroll: true }
+  }, host);
+  LAY.host = host;
+  LAY.grid = grid;
+  LAY.statsSec.hidden = true;
+  LAY.panelsSec.hidden = true;
+  for (i = 0; i < LAY.blocks.length; i++) {
+    b = LAY.blocks[i];
+    it = byId[b.id];
+    wrap = document.createElement('div');
+    host.appendChild(wrap);
+    wrap.appendChild(b.el);
+    b.el.classList.add('grid-stack-item-content');
+    b.wrap = wrap;
+    grid.makeWidget(wrap, { id: b.id, x: it.x, y: it.y, w: it.w, h: it.h,
+      minW: layMinW(b.id, layWide14()), minH: layMinH(b.id), maxW: LAY_COLS, maxH: LAY_MAX_ROWS });
+  }
+  grid.setAnimation(true);   // moves animate from here on, not while the blocks are placed
+  grid.on('dragstart', layBegin);
+  grid.on('resizestart', layBegin);
+  grid.on('dragstop', layNote);
+  grid.on('resizestop', layNote);
+  LAY.last = layKey(layRead() || []);   // the layout as it is on screen: a change that leaves it as it is stores nothing
+  LAY.pending = true;
+}
+// A drag or resize starts: the info popover is closed, since its place would be wrong.
+function layBegin() { if (infoOpen()) closeInfo(false); }
+// Takes the grid down: each block goes back to its CSS place, in page order, and the grid's markup is removed.
+function layUnmount() {
+  var i, b;
+  if (!LAY.grid) return;
+  LAY.grid.destroy(false);
+  for (i = 0; i < LAY.blocks.length; i++) {
+    b = LAY.blocks[i];
+    layDecorate(b, false);
+    b.el.classList.remove('grid-stack-item-content');
+    b.home.appendChild(b.el);
+    b.wrap = null;
+  }
+  LAY.host.parentNode.removeChild(LAY.host);
+  LAY.host = null;
+  LAY.grid = null;
+  LAY.statsSec.hidden = false;
+  LAY.panelsSec.hidden = false;
+  LAY.pending = true;
+}
+// Edit mode: blocks can be dragged and resized and show a focus and a resize mark. Off: the grid is static.
+function laySetEditing(on) {
+  var i;
+  LAY.editing = !!on && LAY.grid !== null;
+  if (LAY.host) LAY.host.classList.toggle('lrm-edit', LAY.editing);
+  if (LAY.grid) LAY.grid.setStatic(!LAY.editing);
+  for (i = 0; i < LAY.blocks.length; i++) layDecorate(LAY.blocks[i], LAY.editing);
+  LAY.pending = true;
+  S.dirty = true;
+  layButtons();
+}
+function layButtons() {
+  var edit = $('layoutEdit'), reset = $('layoutReset');
+  edit.hidden = LAY.grid === null;
+  edit.setAttribute('aria-pressed', String(LAY.editing));
+  reset.hidden = LAY.grid === null || !LAY.editing;
+  laySyncNotice();
+}
+// Brings the grid in line with the window: in use at 1200 px and wider, otherwise the CSS layout. Runs on load and at
+// each crossing of a breakpoint. Edit mode is kept while the grid stays in use.
+function laySync() {
+  var keep = LAY.editing;
+  layUnmount();
+  if (!LAY.available || !layWide()) {
+    LAY.editing = false;
+    layButtons();
+    return;
+  }
+  layMount(layPlan(LAY.saved, layWide14(), layTall()));
+  laySetEditing(keep);
+}
+// Reset: the saved value is removed and the default layout is shown at once. Edit mode stays on.
+function layReset() {
+  layForget();
+  LAY.saved = null;
+  LAY.last = '';
+  laySetNotice(false);
+  laySync();
+}
+// Arrow keys move the focused block one step; with Shift they resize it. Only the block itself gets the key here:
+// a chart, a button or a list keeps its own keys.
+function layKeyDown(e, b) {
+  var cur, next;
+  if (e.target !== b.el || !LAY.grid || !LAY.editing) return;
+  if (LAY_KEYS.indexOf(e.key) === -1) return;
+  e.preventDefault();
+  cur = layItem(b.id);
+  next = cur ? layStep(cur, e.key, e.shiftKey, layWide14()) : null;
+  if (!next) return;
+  LAY.grid.update(b.wrap, { x: next.x, y: next.y, w: next.w, h: next.h });
+  layNote();
+}
+function layKeyListener(b) {
+  return function (e) { layKeyDown(e, b); };
+}
+// Once at load: the blocks and their names, the saved value, the buttons and the window breakpoints.
+function layInit() {
+  var all = LAY_TILE_IDS.concat(LAY_PANEL_IDS), ok = true, i, id, el, tile, b, nm;
+  LAY.main = document.querySelector('main.content');
+  LAY.statsSec = $('statsSec');
+  LAY.panelsSec = $('panelsSec');
+  LAY.tblBox = $('tblBox');
+  for (i = 0; i < all.length; i++) {
+    id = all[i];
+    tile = layKind(id) === 'tile';
+    el = tile ? $(id) : LAY.panelsSec.querySelector('.' + id);
+    if (!el) { ok = false; continue; }
+    b = { id: id, el: el, tile: tile, home: tile ? LAY.statsSec : LAY.panelsSec, name: '', origLabel: null, wrap: null };
+    if (tile) {
+      nm = el.querySelector('.nm');
+      if (nm && !nm.id) nm.id = id + 'Nm';
+      b.name = nm ? nm.id : '';
+    } else {
+      b.origLabel = el.getAttribute('aria-labelledby');
+      b.name = b.origLabel || '';
+    }
+    el.addEventListener('keydown', layKeyListener(b));
+    LAY.blocks.push(b);
+  }
+  LAY.available = ok && !!(window.GridStack && typeof window.GridStack.init === 'function') && layStyled();
+  if (LAY.available) LAY.saved = layLoad();
+  $('layoutEdit').addEventListener('click', function () { laySetEditing(!LAY.editing); });
+  $('layoutReset').addEventListener('click', layReset);
+  if (window.matchMedia) {
+    ['(min-width: 1200px)', '(min-width: 1400px)', '(min-height: 950px)'].forEach(function (q) {
+      var mq = window.matchMedia(q);
+      if (mq.addEventListener) mq.addEventListener('change', laySync);
+      else if (mq.addListener) mq.addListener(laySync);
+    });
+  }
+  laySync();
+}
+// The layout for the test hook: the library, the grid in use, edit mode, and the blocks as the grid has them.
+function layHook() {
+  return { available: LAY.available, active: LAY.grid !== null, editing: LAY.editing, items: (LAY.grid && layRead()) || [] };
+}
+// After a block moved or was resized: the charts' cached positions are read again here, once per frame, never on a
+// pointer move. A paused page keeps its frozen data and redraws it at the new size.
+function layFlush() {
+  var k, c;
+  LAY.pending = false;
+  for (k = 0; k < CHARTS.length; k++) CHARTS[k].refreshRect();
+  if (!S.paused) return;
+  for (k = 0; k < CHARTS.length; k++) {
+    c = CHARTS[k];
+    if (c.cache && c.resize()) c.paint();
+  }
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+
+})();
+</script>
+</body>
+</html>

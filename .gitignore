@@ -1,0 +1,16 @@
+# Python bytecode and caches
+__pycache__/
+*.pyc
+
+# Saved limits, logs and local secrets
+thresholds.json
+*.log
+.env
+
+# Local only: build notes and tool settings, not published
+/briefs/
+/gates/
+/PLAN.md
+/GATES.md
+/.claude/
+/staging/
