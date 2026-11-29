@@ -65,24 +65,25 @@ html, body { margin: 0; padding: 0; }
 body {
   background: var(--page);
   color: var(--text);
-  font: 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   overflow-x: hidden;
   padding: 8px 8px 16px;
 }
 @media (max-width: 699px) { body { padding-left: 16px; padding-right: 16px; } }
 [hidden] { display: none !important; }
 .dim .content { opacity: .45; transition: opacity .2s; }
-button, input {
+button, input, select {
   font: inherit; color: var(--text); background: var(--surface);
-  border: 1px solid var(--border); border-radius: 5px; padding: 2px 8px; min-height: 26px;
+  border: 1px solid var(--border); border-radius: 5px; padding: 3px 10px; min-height: 32px;
 }
 button { cursor: pointer; white-space: nowrap; }
+input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; padding: 0; }
 button[aria-pressed="true"], button.on { background: var(--s1); color: #fff; border-color: var(--s1); }
-button:focus-visible, input:focus-visible, .chart:focus-visible, summary:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible, .chart:focus-visible, summary:focus-visible {
   outline: 2px solid var(--focus); outline-offset: 2px;
 }
 
-/* toolbar: one slim sticky row, wraps when narrow */
+/* toolbar: one slim row that wraps when narrow; pinned to the top only from 1200 px (below that it scrolls with the page) */
 header.toolbar {
   position: sticky; top: 0; z-index: 5; background: var(--page);
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
@@ -90,78 +91,91 @@ header.toolbar {
 }
 .tl, .tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
 .tr { margin-left: auto; }
+@media (min-width: 1200px) { .tr { flex: 1 1 600px; justify-content: flex-end; } }
+@media (max-width: 1199px) { header.toolbar { position: static; } }
 .group { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
 .group > .lbl { color: var(--text2); margin-right: 2px; }
-h1 { font-size: 15px; line-height: 20px; margin: 0; font-weight: 600; white-space: nowrap; }
+h1 { font-size: 20px; line-height: 26px; margin: 0; font-weight: 600; white-space: nowrap; }
 /* demo badge: shown only when hello.demo is true; text only, no close button, no extra height at desktop widths */
-.demo-badge { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--warn); color: #0b0b0b; font-size: 12px; font-weight: 700; line-height: 18px; white-space: nowrap; }
+.demo-badge { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--warn); color: #0b0b0b; font-size: 14px; font-weight: 700; line-height: 22px; white-space: nowrap; }
 .status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
-.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--muted); }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--muted); }
 .st-live .dot { background: var(--good); }
 .st-stalled .dot { background: var(--warn); }
 .st-reconnecting .dot { background: var(--crit); }
 #gameIp { width: 15ch; min-width: 0; }
-.errmsg { color: var(--crit); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; min-width: 0; }
+.errmsg { color: var(--crit); font-size: 14px; line-height: 18px; overflow-wrap: anywhere; min-width: 0; }
 .errmsg:empty { display: none; }
 
 /* stat strip: small panels with a sparkline along the bottom */
 .stats { display: grid; gap: 8px; grid-template-columns: repeat(12, minmax(0, 1fr)); margin-top: 8px; }
-@media (max-width: 1399px) { .stats { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 1799px) { .stats { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 @media (max-width: 999px) { .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 699px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .stat {
-  position: relative; height: 78px; min-width: 0; overflow: hidden;
+  position: relative; height: 112px; min-width: 0; overflow: hidden; container-type: inline-size;
   display: flex; flex-direction: column;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 7px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px;
 }
-.stat .nrow { display: flex; align-items: center; gap: 6px; height: 14px; min-width: 0; font-size: 12px; line-height: 14px; color: var(--text2); }
+.stat .nrow { display: flex; align-items: center; gap: 6px; height: 20px; min-width: 0; font-size: 15px; line-height: 20px; color: var(--text2); }
 .stat .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stat .big { height: 24px; font-size: 22px; line-height: 24px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.stat .sub { height: 14px; font-size: 12px; line-height: 14px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.stat .spark { display: block; width: 100%; height: 15px; }
+.stat .big { height: 36px; font-size: clamp(20px, 19cqi, 30px); line-height: 36px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#tBw .big { font-size: clamp(18px, 15cqi, 26px); }
+.stat .sub { height: 20px; font-size: clamp(13px, 10.5cqi, 14px); line-height: 20px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.stat .spark { display: block; width: 100%; flex: 1 1 0; min-height: 0; }
 .stat.crit .big { color: var(--crit); }
 .tag {
-  display: inline-flex; align-items: center; gap: 2px; height: 14px; padding: 0 4px;
-  font-size: 11px; line-height: 12px; color: var(--text); white-space: nowrap; flex: 0 0 auto;
+  display: inline-flex; align-items: center; gap: 2px; height: 18px; padding: 0 4px;
+  font-size: 13px; line-height: 16px; color: var(--text); white-space: nowrap; flex: 0 0 auto;
   border: 1px solid var(--serious); border-radius: 4px;
 }
 .tag.crit { border-color: var(--crit); }
 .tag .ico { color: var(--serious); }
 .tag.crit .ico { color: var(--crit); }
 
-/* panel grid: 12 columns; spans change at 1200 and 700 px */
-.panels { display: grid; gap: 8px; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: 190px; margin-top: 8px; }
-@media (min-height: 950px) { .panels { grid-auto-rows: 240px; } }
+/* panel grid: 12 columns; spans change at 700 and 1200 px. Rows size themselves: the heights are the custom properties
+   below (side panels: lag check and events; the others: charts). From 1200 px the latency panel spans two rows. */
+.panels { display: grid; gap: 8px; grid-template-columns: repeat(12, minmax(0, 1fr)); margin-top: 8px; --h-side: 224px; --h-chart: 336px; }
+@media (min-height: 950px) { .panels { --h-side: 272px; --h-chart: 400px; } }
+@media (max-width: 699px) { .panels { --h-side: 240px; --h-chart: 300px; } }
 .panel {
-  grid-column: span 12; min-width: 0; min-height: 0;
+  grid-column: span 12; min-width: 0; min-height: 0; height: var(--h-chart); container-type: inline-size;
   display: flex; flex-direction: column;
   background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px 6px;
 }
+.p-lag, .p-ev { height: var(--h-side); }
+/* a chart tooltip that runs past its panel stays above the next panel: the hovered or focused panel is raised, in
+   both layouts. The toolbar (5) and the grid's resize handles stay above it. */
+.panel:hover, .panel:focus-within { z-index: 1; }
 @media (min-width: 700px) and (max-width: 1199px) {
   .p-lat { grid-column: span 12; }
   .p-ev, .p-lag { grid-column: span 6; }
   .p-bw, .p-gpu, .p-cpu, .p-gtemp, .p-gpow, .p-thr { grid-column: span 6; }
 }
 @media (min-width: 1200px) {
-  .p-lat { grid-column: span 6; }
-  .p-ev, .p-lag { grid-column: span 3; }
-  .p-bw, .p-gpu, .p-cpu, .p-gtemp, .p-gpow, .p-thr { grid-column: span 4; }
+  .p-lat { grid-column: span 8; grid-row: span 2; height: auto; }
+  .p-ev, .p-lag { grid-column: span 4; }
+  .p-bw, .p-gpu, .p-cpu, .p-gtemp, .p-gpow, .p-thr { grid-column: span 6; }
 }
-.ptitle { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; min-height: 18px; min-width: 0; margin: 0 0 3px; }
-.ptitle h2 { margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text2); }
-.tm { font-size: 11px; line-height: 18px; color: var(--text); font-variant-numeric: tabular-nums; }
+.ptitle { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; min-height: 24px; min-width: 0; margin: 0 0 3px; }
+.ptitle h2 { margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; color: var(--text2); }
+.tm { font-size: 13px; line-height: 22px; color: var(--text); font-variant-numeric: tabular-nums; }
 .plot { position: relative; flex: 1 1 auto; min-height: 0; min-width: 0; }
 canvas.chart { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; border-radius: 3px; }
 .legend {
-  display: flex; align-items: center; gap: 2px 12px; height: 16px; margin-top: 2px; min-width: 0;
-  font-size: 11px; line-height: 16px; color: var(--text2); white-space: nowrap; overflow: hidden;
+  display: flex; align-items: center; gap: 2px 12px; height: 20px; margin-top: 2px; min-width: 0;
+  font-size: 14px; line-height: 20px; color: var(--text2); white-space: nowrap; overflow: hidden;
 }
 .legend .li { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .legend .key { display: inline-block; flex: 0 0 12px; width: 12px; height: 2px; }
 .legend .xkey { color: var(--crit); font-weight: 700; }
+@container (max-width: 520px) { .legend { flex-wrap: wrap; align-content: flex-start; row-gap: 0; height: 40px; } }
+@container (max-width: 720px) { .p-lat .legend { flex-wrap: wrap; align-content: flex-start; row-gap: 0; height: 40px; } }
+@container (max-width: 420px) { .p-lat .legend { height: 60px; } }
+@container (max-width: 340px) { .p-lat .legend { height: 80px; } }
 .tip {
   position: absolute; pointer-events: none; background: var(--surface); color: var(--text);
-  border: 1px solid var(--border); border-radius: 5px; padding: 4px 7px; font-size: 12px; line-height: 16px;
+  border: 1px solid var(--border); border-radius: 5px; padding: 4px 7px; font-size: 14px; line-height: 20px;
   white-space: nowrap; display: none; box-shadow: 0 2px 8px rgba(0,0,0,.12); z-index: 3;
 }
 .tip .row { display: flex; gap: 6px; align-items: center; }
@@ -173,16 +187,16 @@ canvas.chart { position: absolute; left: 0; top: 0; width: 100%; height: 100%; d
 .finding:first-child { border-top: 0; }
 .finding .head {
   display: flex; align-items: baseline; gap: 6px; min-width: 0;
-  font-size: 13px; line-height: 18px; list-style: none;
+  font-size: 16px; line-height: 22px; list-style: none;
 }
 .finding .ico { display: inline-block; width: 1.1em; flex: 0 0 auto; text-align: center; font-weight: 700; }
-.finding .lvl { font-size: 12px; flex: 0 0 auto; }
+.finding .lvl { font-size: 14px; flex: 0 0 auto; }
 .finding .ttl { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.finding .det, .finding .act { font-size: 12px; line-height: 16px; color: var(--text2); margin: 1px 0 0 1.7em; overflow-wrap: anywhere; }
+.finding .det, .finding .act { font-size: 15px; line-height: 21px; color: var(--text2); margin: 1px 0 0 1.7em; overflow-wrap: anywhere; }
 .finding .act { color: var(--text); }
 details.finding > summary { cursor: pointer; list-style: none; }
 details.finding > summary::-webkit-details-marker { display: none; }
-details.finding > summary::before { content: "\25B8"; color: var(--muted); font-size: 10px; width: 9px; flex: 0 0 9px; }
+details.finding > summary::before { content: "\25B8"; color: var(--muted); font-size: 13px; width: 11px; flex: 0 0 11px; }
 details.finding[open] > summary::before { content: "\25BE"; }
 .lvl-bad .ico, .lvl-bad .lvl { color: var(--crit); }
 .lvl-warn .ico, .lvl-warn .lvl { color: var(--serious); }
@@ -200,14 +214,14 @@ details.finding[open] > summary::before { content: "\25BE"; }
 .threads .bar:hover::after, .threads .bar:focus::after {
   content: attr(data-tip); position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
   background: var(--surface); color: var(--text); border: 1px solid var(--border); padding: 1px 5px;
-  border-radius: 4px; font-size: 11px; white-space: nowrap; margin-bottom: 3px; z-index: 2;
+  border-radius: 4px; font-size: 13px; white-space: nowrap; margin-bottom: 3px; z-index: 2;
 }
 .chips { display: flex; flex-wrap: wrap; gap: 3px; margin-left: auto; justify-content: flex-end; min-width: 0; }
-.chip { border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; font-size: 11px; line-height: 16px; color: var(--text2); white-space: nowrap; }
+.chip { border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; font-size: 13px; line-height: 20px; color: var(--text2); white-space: nowrap; }
 .chip.alert { color: var(--text); border-color: var(--serious); }
 .chip .warnicon { color: var(--serious); margin-right: 2px; }
 
-.offnote { color: var(--text2); font-size: 11px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.offnote { color: var(--text2); font-size: 13px; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .offnote[hidden] { display: none; }
 
 /* event list */
@@ -215,7 +229,7 @@ details.finding[open] > summary::before { content: "\25BE"; }
 .evrow {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 2px 8px;
   width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 4px;
-  padding: 2px 4px; min-height: 22px; font-size: 12px; line-height: 16px; color: var(--text);
+  padding: 2px 4px; min-height: 28px; font-size: 15px; line-height: 20px; color: var(--text);
 }
 .evrow:hover { background: var(--track); }
 .evrow[aria-pressed="true"] { border-color: var(--focus); background: var(--track); color: var(--text); }
@@ -227,42 +241,42 @@ details.finding[open] > summary::before { content: "\25BE"; }
 .evrow .lab { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .evrow .when { color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .evrow .dur { color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.evrow .act { color: var(--text); border: 1px solid var(--serious); border-radius: 4px; padding: 0 3px; font-size: 11px; }
-.evrow .sub { grid-column: 2 / 4; color: var(--text2); font-size: 11px; line-height: 14px; }
+.evrow .act { color: var(--text); border: 1px solid var(--serious); border-radius: 4px; padding: 0 3px; font-size: 13px; }
+.evrow .sub { grid-column: 2 / 4; color: var(--text2); font-size: 13px; line-height: 18px; }
 
 /* limits editor */
 #limitsDlg {
   background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px;
-  padding: 0; width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 24px);
+  padding: 0; width: min(900px, calc(100vw - 24px)); max-height: calc(100vh - 24px);
 }
 #limitsDlg::backdrop { background: rgba(0,0,0,.35); }
 .dlgform { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; max-height: calc(100vh - 48px); min-height: 0; }
 .dlghead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.dlghead h2 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; }
-.dlgform .help { margin: 0; color: var(--text2); font-size: 12px; line-height: 16px; }
-.dlgnote { margin: 0; color: var(--text2); font-size: 12px; line-height: 16px; }
+.dlghead h2 { margin: 0; font-size: 19px; line-height: 26px; font-weight: 600; }
+.dlgform .help { margin: 0; color: var(--text2); font-size: 14px; line-height: 20px; }
+.dlgnote { margin: 0; color: var(--text2); font-size: 14px; line-height: 20px; }
 .dlgnote:empty { display: none; }
 .dlgwrap { overflow: auto; min-height: 0; flex: 1 1 auto; border: 1px solid var(--border); border-radius: 6px; }
-.limtab { width: 100%; min-width: 620px; }
+.limtab { width: 100%; min-width: 720px; }
 .limtab th, .limtab td { text-align: left; padding: 3px 6px; vertical-align: top; white-space: normal; }
-.limtab td input[type="text"], .limtab td input[type="number"] { width: 7.5ch; min-width: 0; }
-.limtab .dflt { display: block; color: var(--muted); font-size: 11px; line-height: 14px; }
-.limtab .rowerr { display: block; color: var(--crit); font-size: 11px; line-height: 14px; overflow-wrap: anywhere; }
-.limtab .dir { display: block; color: var(--text2); font-size: 11px; line-height: 14px; }
+.limtab td input[type="text"], .limtab td input[type="number"] { width: 9ch; min-width: 0; padding: 3px 6px; }
+.limtab .dflt { display: block; color: var(--muted); font-size: 13px; line-height: 17px; }
+.limtab .rowerr { display: block; color: var(--crit); font-size: 13px; line-height: 17px; overflow-wrap: anywhere; }
+.limtab .dir { display: block; color: var(--text2); font-size: 13px; line-height: 17px; }
 .dlgbtns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dlgbtns .grow { flex: 1 1 auto; }
 #limitsSave:disabled { opacity: .5; cursor: default; }
-@media (max-width: 480px) {
+@media (max-width: 820px) {
   .limtab { min-width: 0; }
   .limtab thead { display: none; }
   .limtab, .limtab tbody, .limtab tr, .limtab td { display: block; width: 100%; }
   .limtab tr { border-bottom: 1px solid var(--grid); padding: 4px 0; }
   .limtab td { border: 0; padding: 2px 4px; }
-  .limtab td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; line-height: 14px; color: var(--text2); }
+  .limtab td[data-label]::before { content: attr(data-label); display: block; font-size: 13px; line-height: 17px; color: var(--text2); }
 }
-.stat > .tag { position: absolute; right: 5px; bottom: 3px; background: var(--surface); }
+.stat > .tag { position: absolute; right: 5px; bottom: 4px; background: var(--surface); }
 
-/* info buttons (T11): a 24 px square hit area around a 14 px glyph. Negative margins keep the layout unchanged in a
+/* info buttons (T11): a 24 px square hit area around a 16 px glyph. Negative margins keep the layout unchanged in a
    title row; on a stat tile the button is absolutely placed in the corner. Each button is positioned and stacked
    above the content around it (the static event rows, the chart canvases and the thread bars), so the whole 24 px
    box takes the click at every width. The square shape (no border radius) keeps the corners of the box clickable. */
@@ -275,8 +289,8 @@ details.finding[open] > summary::before { content: "\25BE"; }
 .info:focus-visible { outline-offset: -2px; }
 .info .ig {
   display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; pointer-events: none;
-  width: 14px; height: 14px; border: 1px solid currentColor; border-radius: 50%;
-  font: 700 10px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  width: 16px; height: 16px; border: 1px solid currentColor; border-radius: 50%;
+  font: 700 12px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 .info:hover .ig { background: var(--track); }
 .info[aria-expanded="true"] .ig { background: var(--s1); border-color: var(--s1); color: #fff; }
@@ -286,15 +300,15 @@ details.finding[open] > summary::before { content: "\25BE"; }
 .infopop {
   position: absolute; z-index: 20; left: 0; top: 0; box-sizing: border-box;
   display: flex; flex-direction: column; min-height: 0;
-  width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 16px);
+  width: min(420px, calc(100vw - 16px)); max-height: calc(100vh - 16px);
   background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(0,0,0,.18); font-size: 13px; line-height: 1.35; text-align: left;
+  box-shadow: 0 4px 16px rgba(0,0,0,.18); font-size: 16px; line-height: 1.4; text-align: left;
 }
 .infohead { display: flex; align-items: flex-start; gap: 8px; flex: 0 0 auto; padding: 10px 12px 4px; }
-.infohead h3 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 14px; line-height: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.infohead h3 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; }
 .infobody { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 12px 10px; }
 .infobody section { margin-top: 6px; }
-.infobody h4 { margin: 0; font-size: 11px; line-height: 14px; font-weight: 600; color: var(--text2); }
+.infobody h4 { margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text2); }
 .infobody p { margin: 1px 0 0; overflow-wrap: anywhere; }
 .infobody ul { margin: 1px 0 0; padding-left: 16px; }
 .infobody li { overflow-wrap: anywhere; }
@@ -304,12 +318,12 @@ details.finding[open] > summary::before { content: "\25BE"; }
 /* data table and footer (below the panels) */
 .tblbox { margin-top: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
 .tablewrap { overflow-x: auto; max-width: 100%; }
-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 12px; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 14px; }
 th, td { text-align: right; padding: 3px 6px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
 th { color: var(--text2); font-weight: 600; }
 th:first-child, td:first-child { text-align: left; }
-details.tbl > summary { cursor: pointer; font-weight: 600; color: var(--text2); font-size: 13px; }
-footer { color: var(--muted); font-size: 12px; margin-top: 8px; overflow-wrap: anywhere; }
+details.tbl > summary { cursor: pointer; font-weight: 600; color: var(--text2); font-size: 15px; }
+footer { color: var(--muted); font-size: 14px; margin-top: 8px; overflow-wrap: anywhere; }
 .errmsg { min-height: 0; }
 
 /* layout: the blocks in one GridStack grid at 1200 px and wider (script: layout section). The grid is its own
@@ -317,6 +331,7 @@ footer { color: var(--muted); font-size: 12px; margin-top: 8px; overflow-wrap: a
 .lrm-grid { margin: 4px -4px -4px; z-index: 0; }   /* a block sits 4 px inside its cells: edges and gaps match the CSS layout */
 .lrm-grid > .grid-stack-item > .grid-stack-item-content { overflow: hidden; }
 .lrm-grid > .grid-stack-item > .stat { height: auto; }
+.lrm-grid > .grid-stack-item > .panel { height: auto; }
 .lrm-grid > .grid-stack-item > .grid-stack-item-content:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
 .lrm-grid.lrm-edit > .grid-stack-item > .grid-stack-item-content { outline: 2px dashed var(--focus); outline-offset: 1px; }
 .lrm-grid.lrm-edit > .grid-stack-item > .stat { cursor: move; }
@@ -403,14 +418,14 @@ footer { color: var(--muted); font-size: 12px; margin-top: 8px; overflow-wrap: a
       <div class="legend" id="legLat"></div>
     </section>
 
-    <section class="panel p-ev" id="events" aria-labelledby="evH">
-      <div class="ptitle"><h2 id="evH">Events (<span id="evCount">0</span>)</h2><button type="button" class="info" data-info="events" aria-label="About Event log" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><span class="chips" role="group" aria-label="Event filter"><button type="button" id="evAll" aria-pressed="true">All</button><button type="button" id="evCrit" aria-pressed="false">Critical</button></span></div>
-      <div class="pbody" id="evList"><p class="empty" id="evEmpty">No limits crossed in the last hour.</p></div>
-    </section>
-
     <section class="panel p-lag" id="findings" aria-labelledby="lagH">
       <div class="ptitle"><h2 id="lagH">Lag check</h2><button type="button" class="info" data-info="lagcheck" aria-label="About Automatic lag summary" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button></div>
       <div class="pbody" id="findList"><p class="empty" id="findingsEmpty">Waiting for data.</p></div>
+    </section>
+
+    <section class="panel p-ev" id="events" aria-labelledby="evH">
+      <div class="ptitle"><h2 id="evH">Events (<span id="evCount">0</span>)</h2><button type="button" class="info" data-info="events" aria-label="About Event log" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><span class="chips" role="group" aria-label="Event filter"><button type="button" id="evAll" aria-pressed="true">All</button><button type="button" id="evCrit" aria-pressed="false">Critical</button></span></div>
+      <div class="pbody" id="evList"><p class="empty" id="evEmpty">No limits crossed in the last hour.</p></div>
     </section>
 
     <section class="panel p-bw" aria-labelledby="bwH">
@@ -431,6 +446,11 @@ footer { color: var(--muted); font-size: 12px; margin-top: 8px; overflow-wrap: a
       <div class="legend" id="legCpu"></div>
     </section>
 
+    <section class="panel p-thr" aria-labelledby="thrH">
+      <div class="ptitle"><h2 id="thrH">CPU threads</h2><button type="button" class="info" data-info="cputhreads" aria-label="About Per-thread CPU panel" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button></div>
+      <div class="plot"><div class="threads" id="threads"></div></div>
+    </section>
+
     <section class="panel p-gtemp" aria-labelledby="gtempH">
       <div class="ptitle"><h2 id="gtempH">GPU temperature (&deg;C)</h2><button type="button" class="info" data-info="gputemp" aria-label="About GPU heat and slowdown" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><span class="tm" id="tmGtemp" hidden></span></div>
       <div class="plot" id="boxGtemp"><canvas class="chart" id="cGtemp" tabindex="0" role="img" aria-label="GPU temperature chart"></canvas><div class="tip"></div></div>
@@ -441,11 +461,6 @@ footer { color: var(--muted); font-size: 12px; margin-top: 8px; overflow-wrap: a
       <div class="ptitle"><h2 id="gpowH">GPU power (W)</h2><button type="button" class="info" data-info="gpupower" aria-label="About GPU power and cap" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button><span class="tm" id="tmGpow" hidden></span></div>
       <div class="plot" id="boxGpow"><canvas class="chart" id="cGpow" tabindex="0" role="img" aria-label="GPU power chart"></canvas><div class="tip"></div></div>
       <div class="legend" id="legGpow"></div>
-    </section>
-
-    <section class="panel p-thr" aria-labelledby="thrH">
-      <div class="ptitle"><h2 id="thrH">CPU threads</h2><button type="button" class="info" data-info="cputhreads" aria-label="About Per-thread CPU panel" aria-expanded="false" aria-haspopup="dialog"><span class="ig" aria-hidden="true">i</span></button></div>
-      <div class="plot"><div class="threads" id="threads"></div></div>
     </section>
   </section>
 
@@ -571,7 +586,7 @@ function readTheme() {
 function themeColor(name) {
   return THEME.vars && hasKey(THEME.vars, name) ? THEME.vars[name] : readVar(name);
 }
-// Width of a label text in the 11 px label font, measured once per text (the font never changes).
+// Width of a label text in the 13 px label font, measured once per text (the font never changes; the only callers in drawLayer set it to 13 px).
 var LABEL_W = {}, LABEL_W_COUNT = 0;
 function labelWidth(ctx, text) {
   var w = LABEL_W[text];
@@ -890,7 +905,7 @@ var LIMIT_FIELDS = ['enabled', 'warn', 'crit', 'for_s', 'clear_margin'];
 var DIR_WORD = { above: 'above', below: 'below', drop: 'drops under' };
 var EV_MAX_ROWS = 200;      // event rows kept in the DOM
 var PIN_RADIUS = 10;        // pins closer than this merge; a pin is hit within this distance (20 px area)
-var LINE_LABEL_H = 12;      // height of a limit line label, px
+var LINE_LABEL_H = 16;      // height of a limit line label, px
 var BEEP_GAP_MS = 5000;     // at most one beep per this long
 var BEEP_DUR_S = 0.28;
 
@@ -1053,7 +1068,7 @@ function limitErrors(meta, f) {
 
 // ---------------------------------------------------------------- shared crosshair
 var CHARTS = [];
-var ML = 32, MR = 8, MT = 6, MB = 16;   // plot margins in CSS px (left, right, top, bottom)
+var ML = 42, MR = 10, MT = 8, MB = 20;   // plot margins in CSS px (left, right, top, bottom)
 
 // One cursor time for every time chart. Paints each chart from its own cache: no bucket work.
 function setCursor(T, src) {
@@ -1135,7 +1150,7 @@ function makeChart(o) {
     L.clearRect(0, 0, c.w, c.h);
     if (!cc) return;
     pw = c.w - ML - MR; ph = c.h - MT - MB; bottom = MT + ph;
-    L.font = '11px system-ui, sans-serif';
+    L.font = '13px system-ui, sans-serif';
     L.lineWidth = 1;
     L.textAlign = 'right';
     L.textBaseline = 'middle';
@@ -1197,7 +1212,7 @@ function makeChart(o) {
         items.push({ y: drawnLines[li].y, text: drawnLines[li].text });
       }
       tops = placeLabels(items, MT, bottom, LINE_LABEL_H);
-      L.font = '11px system-ui, sans-serif';
+      L.font = '13px system-ui, sans-serif';
       // labels at the left end, each on an opaque surface backing so lines and data do not show through
       L.textAlign = 'left';
       L.textBaseline = 'top';
@@ -1237,7 +1252,7 @@ function makeChart(o) {
     if (!cc) {
       ctx.setTransform(c.dpr, 0, 0, c.dpr, 0, 0);
       ctx.fillStyle = THEME.muted;
-      ctx.font = '13px system-ui, sans-serif';
+      ctx.font = '16px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(c.msg, c.w / 2, c.h / 2);
@@ -1343,7 +1358,7 @@ function makeChart(o) {
     }
     if (hasCount) {
       ctx.fillStyle = THEME.text;
-      ctx.font = 'bold 10px system-ui, sans-serif';
+      ctx.font = 'bold 12px system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'bottom';
       for (k = 0; k < cc.pins.length; k++) {
@@ -3328,44 +3343,52 @@ var LAYOUT_KEY = 'live-resource-monitor.layout';
 var LAY_COLS = 12;                 // grid columns
 var LAY_CELL_PX = 8;               // one grid row
 var LAY_MARGIN_PX = 4;             // a block sits this far inside its cells: 8 px between blocks, as in the CSS layout
-var LAY_TILE_ROWS = 11;            // a stat tile: 80 px (its content needs 77 px)
-var LAY_PANEL_ROWS = 25;           // a panel: 192 px (190 px in the CSS layout)
-var LAY_PANEL_ROWS_TALL = 31;      // 240 px when the window is at least 950 px high, as in the CSS layout
-var LAY_PANEL_MIN_ROWS = 20;       // 152 px: room for a usable plot
+var LAY_TILE_ROWS = 15;            // a stat tile: 112 px (rows x 8 - 8, as the CSS layout)
+var LAY_SIDE_ROWS = 29;            // a side panel (lag check, events): 224 px
+var LAY_SIDE_ROWS_TALL = 35;       // 272 px when the window is at least 950 px high, as in the CSS layout
+var LAY_CHART_ROWS = 43;           // a chart panel: 336 px
+var LAY_CHART_ROWS_TALL = 51;      // 400 px when the window is at least 950 px high, as in the CSS layout
+var LAY_PANEL_MIN_ROWS = 24;       // 184 px: room for a usable plot
 var LAY_MAX_ROWS = 200;            // a block's largest height, the grid's maxH: 1592 px (a chart filling a 1440 px window fits)
-var LAY_GRID_ROWS = 500;           // the most rows of the grid, the grid's maxRow: 4000 px (every block in one column fits)
+var LAY_GRID_ROWS = 800;           // the most rows of the grid, the grid's maxRow: 6400 px (the defaults fit with room to spare)
+var LAY_TILE_WIDE_PX = 1800;       // from this window width a tile is one column (12 per row); below it two (6 per row)
 var LAY_TILE_IDS = ['tRouter', 'tCf', 'tGoog', 'tGame', 'tBw', 'tWifi', 'tPkt', 'tGpu', 'tGtemp', 'tVram', 'tCpu', 'tRam'];
-var LAY_PANEL_IDS = ['p-lat', 'p-ev', 'p-lag', 'p-bw', 'p-gpu', 'p-cpu', 'p-gtemp', 'p-gpow', 'p-thr'];
-// Panels in the default layout at 1200 px and wider: [id, row, first column, columns]
+var LAY_PANEL_IDS = ['p-lat', 'p-lag', 'p-ev', 'p-bw', 'p-gpu', 'p-cpu', 'p-thr', 'p-gtemp', 'p-gpow'];
+// Panels in the default layout: [id, first column, columns, side units above, chart units above, kind]. A side unit is
+// the height of a side panel and a chart unit the height of a chart panel. 'hero' (latency) is two side units high.
 var LAY_PANEL_PLACE = [
-  ['p-lat', 0, 0, 6], ['p-ev', 0, 6, 3], ['p-lag', 0, 9, 3],
-  ['p-bw', 1, 0, 4], ['p-gpu', 1, 4, 4], ['p-cpu', 1, 8, 4],
-  ['p-gtemp', 2, 0, 4], ['p-gpow', 2, 4, 4], ['p-thr', 2, 8, 4]
+  ['p-lat', 0, 8, 0, 0, 'hero'], ['p-lag', 8, 4, 0, 0, 'side'], ['p-ev', 8, 4, 1, 0, 'side'],
+  ['p-bw', 0, 6, 2, 0, 'chart'], ['p-gpu', 6, 6, 2, 0, 'chart'],
+  ['p-cpu', 0, 6, 2, 1, 'chart'], ['p-thr', 6, 6, 2, 1, 'chart'],
+  ['p-gtemp', 0, 6, 2, 2, 'chart'], ['p-gpow', 6, 6, 2, 2, 'chart']
 ];
 function layKind(id) {
   if (LAY_TILE_IDS.indexOf(id) !== -1) return 'tile';
   if (LAY_PANEL_IDS.indexOf(id) !== -1) return 'panel';
   return null;
 }
-// Smallest width. A tile is one column at 1400 px and wider and two columns below, which is its default there.
+// Smallest width. A tile is one column from 1800 px and wider and two columns below, which is its default there.
 // layMinW(id, true) is the smallest width at any window width (used to check a saved value).
-function layMinW(id, wide14) {
+function layMinW(id, wideTiles) {
   if (layKind(id) === 'panel') return 3;
-  return wide14 ? 1 : 2;
+  return wideTiles ? 1 : 2;
 }
 function layMinH(id) { return layKind(id) === 'panel' ? LAY_PANEL_MIN_ROWS : LAY_TILE_ROWS; }
-// The default layout: tiles six per row (two rows) from 1200 to 1399 px, twelve per row (one row) from 1400 px.
-function layDefaults(wide14, tall) {
-  var tileCols = wide14 ? 1 : 2, perRow = LAY_COLS / tileCols, out = [], top, ph, i, p;
+// The default layout: tiles twelve per row (one row) from 1800 px, six per row (two rows) below. Each panel is at its
+// place in LAY_PANEL_PLACE; the side and chart heights are the tall ones when the window is at least 950 px high.
+function layDefaults(wideTiles, tall) {
+  var tileCols = wideTiles ? 1 : 2, perRow = LAY_COLS / tileCols, out = [], top, side, chart, i, p, h;
   top = Math.ceil(LAY_TILE_IDS.length / perRow) * LAY_TILE_ROWS;
-  ph = tall ? LAY_PANEL_ROWS_TALL : LAY_PANEL_ROWS;
+  side = tall ? LAY_SIDE_ROWS_TALL : LAY_SIDE_ROWS;
+  chart = tall ? LAY_CHART_ROWS_TALL : LAY_CHART_ROWS;
   for (i = 0; i < LAY_TILE_IDS.length; i++) {
     out.push({ id: LAY_TILE_IDS[i], x: (i % perRow) * tileCols, y: Math.floor(i / perRow) * LAY_TILE_ROWS,
       w: tileCols, h: LAY_TILE_ROWS });
   }
   for (i = 0; i < LAY_PANEL_PLACE.length; i++) {
     p = LAY_PANEL_PLACE[i];
-    out.push({ id: p[0], x: p[2], y: top + p[1] * ph, w: p[3], h: ph });
+    h = p[5] === 'hero' ? 2 * side : (p[5] === 'side' ? side : chart);
+    out.push({ id: p[0], x: p[1], y: top + p[3] * side + p[4] * chart, w: p[2], h: h });
   }
   return out;
 }
@@ -3374,7 +3397,7 @@ function layIsInt(v) { return typeof v === 'number' && isFinite(v) && Math.floor
 function layCheck(obj) {
   var i, it, seen = {}, out = [], n;
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
-  if (obj.v !== 1 || !Array.isArray(obj.items) || Object.keys(obj).sort().join(',') !== 'items,v') return null;
+  if (obj.v !== 2 || !Array.isArray(obj.items) || Object.keys(obj).sort().join(',') !== 'items,v') return null;
   n = obj.items.length;
   if (n > LAY_TILE_IDS.length + LAY_PANEL_IDS.length) return null;
   for (i = 0; i < n; i++) {
@@ -3393,36 +3416,61 @@ function layCheck(obj) {
   return out;
 }
 // A saved block brought within the limits of this width: at least its smallest size, inside the 12 columns.
-function layFit(it, wide14) {
-  var w = Math.max(it.w, layMinW(it.id, wide14)), h = Math.max(it.h, layMinH(it.id));
+function layFit(it, wideTiles) {
+  var w = Math.max(it.w, layMinW(it.id, wideTiles)), h = Math.max(it.h, layMinH(it.id));
   return { id: it.id, x: Math.max(0, Math.min(it.x, LAY_COLS - w)), y: it.y, w: w, h: h };
 }
 // The blocks to show: each saved block (fitted), and the default place of any block the saved value does not list.
-function layComplete(saved, wide14, tall) {
-  var defs = layDefaults(wide14, tall), have = {}, out = [], i;
-  for (i = 0; i < saved.length; i++) have[saved[i].id] = layFit(saved[i], wide14);
+// A saved value made at 1800 px or wider has tiles one column wide. Below that width (wideTiles false) such a value
+// shows every tile at its default place and moves each saved panel down by the rows the tiles grow by, so the panels
+// stay below the tiles. Only the shown blocks move; the saved value itself is not changed.
+function layComplete(saved, wideTiles, tall) {
+  var defs = layDefaults(wideTiles, tall), have = {}, out = [], narrow = false, top = -1, tileRows = 0, shift = 0;
+  var i, it, d;
+  for (i = 0; i < saved.length; i++) {
+    it = saved[i];
+    if (layKind(it.id) === 'tile' && it.w < 2) narrow = true;
+    if (layKind(it.id) === 'panel' && (top < 0 || it.y < top)) top = it.y;
+  }
+  narrow = narrow && !wideTiles;
+  if (narrow && top >= 0) {
+    for (i = 0; i < defs.length; i++) {
+      if (layKind(defs[i].id) === 'tile') tileRows = Math.max(tileRows, defs[i].y + defs[i].h);
+    }
+    shift = Math.max(0, tileRows - top);
+  }
+  for (i = 0; i < saved.length; i++) {
+    it = layFit(saved[i], wideTiles);
+    if (narrow && layKind(it.id) === 'panel') {
+      it.y += shift;
+      // A panel moved past the last row would be pulled up onto the others by the grid: show the default instead.
+      if (it.y + it.h > LAY_GRID_ROWS) return layDefaults(false, tall);
+    }
+    have[it.id] = it;
+  }
   for (i = 0; i < defs.length; i++) {
-    out.push(Object.prototype.hasOwnProperty.call(have, defs[i].id) ? have[defs[i].id] : defs[i]);
+    d = defs[i];
+    out.push(Object.prototype.hasOwnProperty.call(have, d.id) && !(narrow && layKind(d.id) === 'tile') ? have[d.id] : d);
   }
   return out;
 }
 // The blocks to show: the saved layout when there is one, otherwise the default.
-function layPlan(saved, wide14, tall) {
-  return saved ? layComplete(saved, wide14, tall) : layDefaults(wide14, tall);
+function layPlan(saved, wideTiles, tall) {
+  return saved ? layComplete(saved, wideTiles, tall) : layDefaults(wideTiles, tall);
 }
 // A text that is equal for two layouts with the same blocks at the same places, whatever their order.
 function layKey(items) {
   return items.slice().sort(function (a, b) { return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0); })
     .map(function (it) { return it.id + ':' + it.x + ',' + it.y + ',' + it.w + ',' + it.h; }).join(';');
 }
-// The stored text: {"v":1,"items":[{"id","x","y","w","h"}]} in page order.
+// The stored text: {"v":2,"items":[{"id","x","y","w","h"}]} in page order. Version 1 (made for the old sizes) is ignored.
 function layJson(items) {
-  return JSON.stringify({ v: 1, items: items.map(function (it) {
+  return JSON.stringify({ v: 2, items: items.map(function (it) {
     return { id: it.id, x: it.x, y: it.y, w: it.w, h: it.h };
   }) });
 }
 // The block after one arrow key (Shift resizes it), or null when the key does nothing or the step is not allowed.
-function layStep(it, key, resize, wide14) {
+function layStep(it, key, resize, wideTiles) {
   var dx = 0, dy = 0, x = it.x, y = it.y, w = it.w, h = it.h;
   if (key === 'ArrowLeft') dx = -1;
   else if (key === 'ArrowRight') dx = 1;
@@ -3431,7 +3479,7 @@ function layStep(it, key, resize, wide14) {
   else return null;
   if (resize) { w += dx; h += dy; } else { x += dx; y += dy; }
   if (x < 0 || y < 0) return null;
-  if (w < layMinW(it.id, wide14) || x + w > LAY_COLS) return null;
+  if (w < layMinW(it.id, wideTiles) || x + w > LAY_COLS) return null;
   if (h < layMinH(it.id) || h > LAY_MAX_ROWS || y + h > LAY_GRID_ROWS) return null;
   return { id: it.id, x: x, y: y, w: w, h: h };
 }
@@ -3457,7 +3505,7 @@ var LAY_CANCEL = 'input,textarea,button,select,option,canvas,[contenteditable="t
 var LAY_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 
 function layWide() { return window.innerWidth >= 1200; }
-function layWide14() { return window.innerWidth >= 1400; }
+function layWideTiles() { return window.innerWidth >= LAY_TILE_WIDE_PX; }
 function layTall() { return window.innerHeight >= 950; }
 
 // The stylesheet of the library is in use: the grid positions its blocks with it.
@@ -3520,7 +3568,7 @@ function layNote() {
   if (!LAY.grid) return;
   LAY.pending = true;
   items = layRead();
-  checked = items ? layCheck({ v: 1, items: items }) : null;
+  checked = items ? layCheck({ v: 2, items: items }) : null;
   if (!checked || layCheck(JSON.parse(layJson(checked))) === null) { laySetNotice(true); return; }
   text = layJson(checked);
   key = layKey(checked);
@@ -3570,7 +3618,7 @@ function layMount(items) {
     b.el.classList.add('grid-stack-item-content');
     b.wrap = wrap;
     grid.makeWidget(wrap, { id: b.id, x: it.x, y: it.y, w: it.w, h: it.h,
-      minW: layMinW(b.id, layWide14()), minH: layMinH(b.id), maxW: LAY_COLS, maxH: LAY_MAX_ROWS });
+      minW: layMinW(b.id, layWideTiles()), minH: layMinH(b.id), maxW: LAY_COLS, maxH: LAY_MAX_ROWS });
   }
   grid.setAnimation(true);   // moves animate from here on, not while the blocks are placed
   grid.on('dragstart', layBegin);
@@ -3629,7 +3677,7 @@ function laySync() {
     layButtons();
     return;
   }
-  layMount(layPlan(LAY.saved, layWide14(), layTall()));
+  layMount(layPlan(LAY.saved, layWideTiles(), layTall()));
   laySetEditing(keep);
 }
 // Reset: the saved value is removed and the default layout is shown at once. Edit mode stays on.
@@ -3648,7 +3696,7 @@ function layKeyDown(e, b) {
   if (LAY_KEYS.indexOf(e.key) === -1) return;
   e.preventDefault();
   cur = layItem(b.id);
-  next = cur ? layStep(cur, e.key, e.shiftKey, layWide14()) : null;
+  next = cur ? layStep(cur, e.key, e.shiftKey, layWideTiles()) : null;
   if (!next) return;
   LAY.grid.update(b.wrap, { x: next.x, y: next.y, w: next.w, h: next.h });
   layNote();
@@ -3685,7 +3733,7 @@ function layInit() {
   $('layoutEdit').addEventListener('click', function () { laySetEditing(!LAY.editing); });
   $('layoutReset').addEventListener('click', layReset);
   if (window.matchMedia) {
-    ['(min-width: 1200px)', '(min-width: 1400px)', '(min-height: 950px)'].forEach(function (q) {
+    ['(min-width: 1200px)', '(min-width: 1800px)', '(min-height: 950px)'].forEach(function (q) {
       var mq = window.matchMedia(q);
       if (mq.addEventListener) mq.addEventListener('change', laySync);
       else if (mq.addListener) mq.addListener(laySync);

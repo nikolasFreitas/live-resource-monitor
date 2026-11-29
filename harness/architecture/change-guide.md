@@ -58,10 +58,10 @@ Info text only: edit `INFO` (and `INFO_LIMITS` or `INFO_ALSO`). Hedge it, keep i
 it matches the code. `HelloAndPageTest` expects some phrases of these texts.
 
 New block (panel or tile):
-1. Plan the space first: the default has no room, and another row breaks the no-scroll layout
-   ([CSS layout](dashboard.md#css-layout-and-theming)).
-2. Markup. Panel: a `section` in `#panelsSec` with class `panel` and a new `p-...` class, added to **both** span
-   media queries. Tile: a `div.stat` with an id in `#statsSec`, with a `.nm` name; wire its id in `init`,
+1. Plan the space first: a new row makes the page longer. The sizes are in
+   [CSS layout](dashboard.md#css-layout-and-theming).
+2. Markup. Panel: a `section` in `#panelsSec` with class `panel` and a new `p-...` class, added to the span rule of each
+   width range. Tile: a `div.stat` with an id in `#statsSec`, with a `.nm` name; wire its id in `init`,
    `SPARK_DEF`, `TAG_METRICS` and `renderTiles` as needed.
 3. An info button (`class="info"`, `data-info`, `aria-label="About <title>"`, `aria-expanded="false"`,
    `aria-haspopup="dialog"`) and its `INFO` entry.
@@ -74,7 +74,8 @@ New block (panel or tile):
    (21). Until the stub has it, the check fails.
 6. Saved layouts: a new id leaves old saved values valid (the block takes its default place, which may meet moved
    blocks). **Removing or renaming an id discards every layout the page saved; a higher minimum or lower maximum
-   discards those that break it** (`layCheck`). Say so.
+   discards those that break it** (`layCheck`). Say so. A change to the saved format needs a new `v`
+   ([D25](decisions.md#d25-saved-layouts-are-version-2)).
 7. For a time chart: `canvas.chart`, plot box, tooltip, legend and time ids; add it in `createCharts` and to the
    order in the `cursorTimes` hook; add `CHART_METRICS` if it has limits.
 8. Keep the [performance lessons](dashboard.md#charts-and-performance-lessons) and the

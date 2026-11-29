@@ -88,8 +88,13 @@ or a slow page.
 
 | Check | Passes when |
 |---|---|
-| 1536x760 and 1920x950 | In the default layout (Reset first) the toolbar, 12 tiles and 9 panels fit without scrolling (table and footer may be lower), with and without the demo badge |
+| 1920x950 (any window at least 1800 px wide and 950 px high) | In the default layout (Reset first) the toolbar, the tiles, latency, lag check and events show in the first screen; lower charts may need scrolling (table and footer lower still), with and without the demo badge |
+| 1536x760 | Smaller windows may need scrolling to reach those blocks. Passes when no block is cut off or overlaps another and scrolling reaches all of them |
+| 2560x1378 | Default layout after Reset: 12 tiles in one row, toolbar on one line, latency beside lag check and events, then two charts per row; no sideways scroll; no empty band beside a panel |
+| Text | With the demo, no tile value or tile name is cut off at 1536, 1800, 1920 and 2560 px wide |
 | About 1280, 800 and 375 px wide | No sideways page scroll; no clipped or overlapping controls; dialog and popovers stay on screen; at 1280, six tiles per row by default |
+| Chart legends | At 375, 800, 1000 and 1280 px wide, no legend item overlaps another, in any panel |
+| Limits editor | At 800 and 1280 px wide, values such as `100`, `150` and `none` are not cut off in the number fields |
 | Light and dark | Switch the emulated system colour scheme: page, canvas, edit outlines and resize marks follow |
 | Console | No errors or CSP violations while running (a stopped server causes expected connection messages) |
 | Network | Requests go only to the monitor's own host and port (page, two library files, WebSocket); **no external request** |
@@ -99,6 +104,7 @@ or a slow page.
 | Layout editing | Drag by title row or tile, resize down to the minimum; buttons and charts never start a drag; the popover closes; charts stay sharp and the shared cursor stays accurate after a move, also while paused |
 | Layout keyboard | In edit mode Tab reaches blocks with a visible ring; arrows move, Shift+arrows resize, also at minimum size |
 | Layout saved | Changes survive a reload, minimum sizes and very tall blocks too; Reset restores at once; below 1200 px the CSS layout shows without layout buttons; widening restores the saved layout, repeatedly, with one of each block |
+| Wide layout, narrow window | Save a change at 1800 px or wider, then view at 1536 px: tiles stay on top, nothing overlaps; widening again shows the saved layout |
 | Layout notice | With `Storage.prototype.setItem` made to throw in the console, the next change shows `Layout not saved` under the buttons without moving the toolbar; Reset clears it |
 | No library | With the two library requests blocked, the CSS layout works, both buttons stay hidden and no script error occurs |
 | CPU threads | One bar per logical processor (8 in the demo) |
@@ -109,8 +115,7 @@ or a slow page.
 | Demo badge | Shown with a demo server, absent with a real one, also after reconnecting between them |
 | Speed (full hour) | `window.liveResourceMonitor.renderNow()` median within goal G8 |
 
-Known and cosmetic: in demo mode with edit mode on, the toolbar wraps to two lines at 1536 px wide. Judge the fit
-with the layout locked.
+Expected: from 1200 px the toolbar's controls share the title's row where they fit. The toolbar may wrap to two or three lines (three around 1200 px). Judge the fit with the layout locked.
 
 `window.liveResourceMonitor.layout()` shows what the grid holds. To test a full hour quickly, feed samples in
 ascending time order through `window.liveResourceMonitor.ingest(sample)`. A first sample far older than the held

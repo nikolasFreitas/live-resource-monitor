@@ -121,3 +121,17 @@ fills a 1440 px window, and for every block stacked in one column. With the real
 height far over the limit also moved the block to the top row and pushed tiles down, so it gets only `layStep`
 results. By its code, the library's mouse resize caps the size before that.
 Revisit if: real layouts need more room, or a library update changes how `maxRow`, `maxW` or `maxH` act.
+
+## D24. Vertical scrolling is allowed; large screens get bigger charts
+Why: the owner saw the page on a large monitor. The fixed-height layout left about a third of that screen empty,
+and the text was hard to read. This replaces the old goal that the default fits 1536x760 and 1920x950 without
+scrolling ([G7](objectives.md#goals)).
+Cost: on smaller screens the lower charts need scrolling.
+Revisit if: the owner wants the whole default page on one screen again.
+
+## D25. Saved layouts are version 2
+Why: the panel heights, the tile breakpoint and the row limit changed. A layout saved before would put blocks in
+the wrong places, and a version number lets the page ignore it without guessing.
+Cost: a layout saved before this change is ignored, so the default shows until the user changes a block. The old
+value stays stored until then.
+Revisit if: a later size change would discard many saved layouts. Then a new version is the honest choice.

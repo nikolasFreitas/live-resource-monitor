@@ -216,8 +216,8 @@ const sandbox = {
   requestAnimationFrame: () => 0,
   cancelAnimationFrame: () => {},
   navigator: { maxTouchPoints: 0 },
-  innerWidth: 1536,
-  innerHeight: 760,
+  innerWidth: 1920,
+  innerHeight: 950,
   localStorage: {
     getItem: (key) => (storageData.has(key) ? storageData.get(key) : null),
     setItem: (key, value) => {
@@ -260,16 +260,20 @@ if (!sandbox.GridStack || typeof sandbox.GridStack.init !== 'function') {
 
 // ------------------------------------------------------------------ the page's layout code, as the page has it
 
-const api = vm.runInContext(
-  '(function () {\n' + helperCode + '\n' +
-  'var S = { dirty: false, paused: false };\nvar CHARTS = [];\n' +
-  'function infoOpen() { return false; }\nfunction closeInfo() {}\n' +
-  layoutCode + '\n' +
-  'return { LAY: LAY, layInit: layInit, laySync: laySync, laySetEditing: laySetEditing, layReset: layReset, ' +
-  'layNote: layNote, layRead: layRead, layHook: layHook, layCheck: layCheck, layDefaults: layDefaults, ' +
-  'layKey: layKey, layJson: layJson, layKeyDown: layKeyDown };\n})()',
-  sandbox,
-  { filename: 'page-layout.js' });
+// A new copy of the page's layout code, with its own state, on the same window. Each copy is one page load.
+function startLayoutCode() {
+  return vm.runInContext(
+    '(function () {\n' + helperCode + '\n' +
+    'var S = { dirty: false, paused: false };\nvar CHARTS = [];\n' +
+    'function infoOpen() { return false; }\nfunction closeInfo() {}\n' +
+    layoutCode + '\n' +
+    'return { LAY: LAY, layInit: layInit, laySync: laySync, laySetEditing: laySetEditing, layReset: layReset, ' +
+    'layNote: layNote, layRead: layRead, layHook: layHook, layCheck: layCheck, layDefaults: layDefaults, ' +
+    'layKey: layKey, layJson: layJson, layKeyDown: layKeyDown };\n})()',
+    sandbox,
+    { filename: 'page-layout.js' });
+}
+let api = startLayoutCode();
 
 // ------------------------------------------------------------------ the page's markup for the layout (ids and classes)
 
@@ -299,8 +303,8 @@ panelsSec.id = 'panelsSec';
 panelsSec.className = 'panels';
 main.appendChild(panelsSec);
 const PANELS = [
-  ['p-lat', 'latH'], ['p-ev', 'evH'], ['p-lag', 'lagH'], ['p-bw', 'bwH'], ['p-gpu', 'gpuH'],
-  ['p-cpu', 'cpuH'], ['p-gtemp', 'gtempH'], ['p-gpow', 'gpowH'], ['p-thr', 'thrH'],
+  ['p-lat', 'latH'], ['p-lag', 'lagH'], ['p-ev', 'evH'], ['p-bw', 'bwH'], ['p-gpu', 'gpuH'],
+  ['p-cpu', 'cpuH'], ['p-thr', 'thrH'], ['p-gtemp', 'gtempH'], ['p-gpow', 'gpowH'],
 ];
 for (const [cls, heading] of PANELS) {
   const panel = doc.createElement('section');
@@ -356,7 +360,7 @@ function blockOf(id) {
 }
 const LAY_NOTE_TEXT = 'Layout not saved';
 const COLUMNS = 12;
-const ROWS_MAX = 500;        // the grid's rows (maxRow)
+const ROWS_MAX = 800;        // the grid's rows (maxRow)
 const BLOCK_ROWS_MAX = 200;  // a block's largest height (maxH)
 function noteText() {
   const element = doc.getElementById('layoutNote');
@@ -367,6 +371,16 @@ function insideLimits(items) {
     isInt(it.x) && isInt(it.y) && isInt(it.w) && isInt(it.h) &&
     it.x >= 0 && it.y >= 0 && it.x + it.w <= COLUMNS && it.y + it.h <= ROWS_MAX &&
     it.w >= 1 && it.w <= COLUMNS && it.h >= 1 && it.h <= BLOCK_ROWS_MAX);
+}
+function overlapping(items) {
+  for (let a = 0; a < items.length; a++) {
+    for (let b = a + 1; b < items.length; b++) {
+      const p = items[a];
+      const q = items[b];
+      if (p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h) return true;
+    }
+  }
+  return false;
 }
 function storedItems() {
   const text = storedText();
@@ -383,18 +397,19 @@ function change(block, mutate) {
 }
 
 try {
-  // 1. Load at 1536 x 760: the grid is in use, every block at its default (tiles at one column) reads back complete.
-  sandbox.innerWidth = 1536;
-  sandbox.innerHeight = 760;
+  // 1. Load at 1920 x 950: the grid is in use, every block at its default (tiles at one column) reads back complete.
+  sandbox.innerWidth = 1920;
+  sandbox.innerHeight = 950;
   api.layInit();
   check('library and stylesheet are in use', api.layHook().available === true);
-  check('grid is in use at 1536 px wide', api.layHook().active === true);
+  check('grid is in use at 1920 px wide', api.layHook().active === true);
   const mounted = api.layRead();
   const missing = (mounted || []).filter((it) => !isInt(it.x) || !isInt(it.y) || !isInt(it.w) || !isInt(it.h))
     .map((it) => it.id);
-  check('every block reads x, y, w and h as integers at its minimum size (1536 px)', allInts(mounted),
+  check('every block reads x, y, w and h as integers at the default size (1920 x 950)', allInts(mounted),
     missing.length ? 'incomplete: ' + missing.join(', ') : 'count ' + (mounted ? mounted.length : 'null'));
-  check('the mounted layout is the default layout', sameLayout(mounted, api.layDefaults(true, false)), brief(mounted));
+  check('the mounted layout is the default layout (1920 x 950)', sameLayout(mounted, api.layDefaults(true, true)),
+    brief(mounted));
   check('nothing is stored on load', storageWrites.length === 0, storageWrites.length + ' write(s)');
 
   // 2. A change that leaves the layout as it was stores nothing.
@@ -421,12 +436,13 @@ try {
     itemOf(api.layCheck(JSON.parse(text)), 'tCf').x === moved.x &&
     itemOf(api.layCheck(JSON.parse(text)), 'tCf').w === 2);
 
-  // 3b. A panel shrunk to its minimum height (20 rows) reads complete, and the stored layout still passes the check.
+  // 3b. A side panel shrunk to its minimum height (24 rows) reads complete, and the stored layout still passes the check.
+  //     The lag check starts at 35 rows here (tall window), so 12 presses reach the minimum and one more does nothing.
   const lag = blockOf('p-lag').el;   // while the grid is in use the panels sit in the grid, not in their section
-  for (let step = 0; step < 5; step++) press(lag, 'ArrowUp', true);
+  for (let step = 0; step < 12; step++) press(lag, 'ArrowUp', true);
   const shrunk = api.layRead();
   const lagItem = itemOf(shrunk, 'p-lag');
-  check('a panel shrunk to its minimum height reads complete', allInts(shrunk) && lagItem !== null && lagItem.h === 20,
+  check('a panel shrunk to its minimum height reads complete', allInts(shrunk) && lagItem !== null && lagItem.h === 24,
     JSON.stringify(lagItem));
   const shrunkText = storedText();
   check('the stored layout after a panel reaches its minimum passes the page check',
@@ -468,7 +484,7 @@ try {
     'row ' + rowBefore + ' to ' + rowAfter);
 
   for (let k = 0; k < 300; k++) press(side.el, 'ArrowDown', true);
-  for (let k = 0; k < 600; k++) press(blockOf('tRam').el, 'ArrowDown', false);
+  for (let k = 0; k < 900; k++) press(blockOf('tRam').el, 'ArrowDown', false);
   check('keyboard steps keep every block inside the limits', insideLimits(api.layRead()));
   check('keyboard steps up to the limits are saved', savedMatchesScreen());
 
@@ -509,25 +525,25 @@ try {
   api.layReset();
   check('Reset clears the notice', noteText() === '', String(noteText()));
 
-  // 3e. The page's own check at the limits: the largest block and the lowest row pass, one step more does not.
+  // 3e. The page's own check at the limits: the tallest block and the lowest row pass, one row more does not.
   const plain = api.layDefaults(true, false);
   const withOne = (id, patch) => plain.map((it) => (it.id === id ? Object.assign({}, it, patch) : it));
-  check('the page check accepts a block 200 rows high that ends at row 500',
-    api.layCheck({ v: 1, items: withOne('p-lat', { y: 300, h: 200 }) }) !== null);
+  check('the page check accepts a block 200 rows high that ends at row 800',
+    api.layCheck({ v: 2, items: withOne('p-lat', { y: 600, h: 200 }) }) !== null);
   check('the page check rejects a block 201 rows high',
-    api.layCheck({ v: 1, items: withOne('p-lat', { y: 0, h: 201 }) }) === null);
-  check('the page check rejects a block that ends past row 500',
-    api.layCheck({ v: 1, items: withOne('p-lat', { y: 490, h: 20 }) }) === null);
+    api.layCheck({ v: 2, items: withOne('p-lat', { y: 0, h: 201 }) }) === null);
+  check('the page check rejects a block that ends past row 800',
+    api.layCheck({ v: 2, items: withOne('p-lat', { y: 601, h: 200 }) }) === null);
 
-  // 4. A trip below 1200 px and back keeps the layout exactly.
+  // 4. A trip below 1200 px and back returns to the starting width (1920 px) with the same layout.
   const beforeTrip = api.layRead();
   sandbox.innerWidth = 1000;
   api.laySync();
   check('no grid below 1200 px', api.layHook().active === false);
-  sandbox.innerWidth = 1536;
+  sandbox.innerWidth = 1920;
   api.laySync();
   const afterTrip = api.layRead();
-  check('a trip below 1200 px and back keeps the layout', sameLayout(beforeTrip, afterTrip),
+  check('a trip below 1200 px and back to 1920 px keeps the layout', sameLayout(beforeTrip, afterTrip),
     'before ' + brief(beforeTrip) + ' after ' + brief(afterTrip));
 
   // 5. A read that cannot be checked stores nothing: a block whose x is not a whole number.
@@ -548,13 +564,278 @@ try {
   sandbox.innerWidth = 1280;
   api.laySync();
   const at1280 = api.layRead();
-  check('six tiles per row at 1280 px: every block complete and equal to the default',
-    allInts(at1280) && sameLayout(at1280, api.layDefaults(false, false)), brief(at1280));
+  check('six tiles per row at 1280 px (height 950): every block complete and equal to the default',
+    allInts(at1280) && sameLayout(at1280, api.layDefaults(false, true)), brief(at1280));
+
+  // 6b. At 1536 x 760 the grid shows the default for six tiles per row and the shorter panels.
+  api.layReset();
+  sandbox.innerWidth = 1536;
+  sandbox.innerHeight = 760;
+  api.laySync();
+  check('at 1536 x 760 the grid shows layDefaults(false, false)',
+    api.layHook().active === true && sameLayout(api.layRead(), api.layDefaults(false, false)), brief(api.layRead()));
+  sandbox.innerHeight = 950;
 
   // 7. Every value the page ever stored passes the page check.
   const badWrites = storageWrites.filter(([, value]) => api.layCheck(JSON.parse(value)) === null).length;
   check('every stored value passes the page check', badWrites === 0 && storageWrites.length > 0,
     storageWrites.length + ' write(s), ' + badWrites + ' rejected by the check');
+
+  // 8. The four defaults (wide tiles or not, tall or not): 21 blocks, none overlapping, inside 12 columns and 800 rows,
+  //    and each accepted by the check when stored as version 2.
+  for (const wideTiles of [true, false]) {
+    for (const tall of [true, false]) {
+      const label = 'wide tiles ' + wideTiles + ', tall ' + tall;
+      const defaults = api.layDefaults(wideTiles, tall);
+      check('defaults (' + label + '): 21 blocks, none overlapping, inside 12 columns and 800 rows',
+        defaults.length === 21 && !overlapping(defaults) && insideLimits(defaults),
+        defaults.length + ' block(s)');
+      check('defaults (' + label + ') pass the page check as version 2',
+        api.layCheck({ v: 2, items: defaults }) !== null);
+    }
+  }
+
+  // 9. A stored version 1 value (made for the old sizes) is ignored on load and stays stored unchanged; the next user
+  //    change stores version 2. The first page copy is taken down first, so its blocks go back to their CSS places.
+  const v1 = JSON.stringify({ v: 1, items: api.layDefaults(true, false) });
+  check('a version 1 value is rejected by the page check', api.layCheck(JSON.parse(v1)) === null);
+  sandbox.innerWidth = 1000;
+  api.laySync();
+  storageData.set('live-resource-monitor.layout', v1);
+  const writesBeforeV1 = storageWrites.length;
+  sandbox.innerWidth = 1920;
+  sandbox.innerHeight = 950;
+  api = startLayoutCode();
+  api.layInit();
+  check('a version 1 value is ignored on load: the default shows (1920 x 950)',
+    api.layHook().active === true && sameLayout(api.layRead(), api.layDefaults(true, true)), brief(api.layRead()));
+  check('a version 1 value stays stored unchanged after load',
+    storedText() === v1 && storageWrites.length === writesBeforeV1, String(storedText()).slice(0, 60));
+  api.laySetEditing(true);
+  press(blockOf('tCpu').el, 'ArrowDown', false);
+  const afterV1 = storedText();
+  check('the next user change stores version 2',
+    afterV1 !== null && afterV1 !== v1 && JSON.parse(afterV1).v === 2 && api.layCheck(JSON.parse(afterV1)) !== null,
+    String(afterV1).slice(0, 60));
+  check('the stored version 2 value holds the change',
+    savedMatchesScreen(), 'stored: ' + String(afterV1).slice(0, 60));
+
+  // 10. A wide layout (saved at 1920 px, one column per tile) shown below 1800 px: the tiles take their default places for
+  //     six per row, every saved panel keeps its size and moves down by the rows the tiles grow by (15), nothing is
+  //     stored, and at 1920 px the saved layout shows again.
+  const sameRect = (a, b) => Boolean(a && b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
+  sandbox.innerWidth = 1920;
+  sandbox.innerHeight = 950;
+  api.layReset();
+  const lowest = blockOf('p-gpow');
+  change(lowest, (grid) => grid.update(lowest.wrap, { y: lowest.wrap.gridstackNode.y + 1 }));
+  const savedWide = storedItems();
+  check('the layout saved at 1920 px moves the lowest panel one row down',
+    savedWide !== null && itemOf(savedWide, 'p-gpow') !== null && itemOf(savedWide, 'p-gpow').y === 188,
+    brief(savedWide));
+  const writesWide = storageWrites.length;
+  sandbox.innerWidth = 1536;
+  sandbox.innerHeight = 949;
+  api.laySync();
+  const narrowNow = api.layRead();
+  const defaultsNarrow = api.layDefaults(false, false);
+  const tilesDefault = defaultsNarrow.filter((d) => TILES.includes(d.id)).every((d) => sameRect(itemOf(narrowNow, d.id), d));
+  const panelsMoved = (savedWide || []).filter((s) => !TILES.includes(s.id)).every((s) => {
+    const m = itemOf(narrowNow, s.id);
+    return m !== null && m.x === s.x && m.w === s.w && m.h === s.h && m.y === s.y + 15;
+  });
+  check('at 1536 x 949 the tiles take their default places, six per row', narrowNow !== null && tilesDefault,
+    brief(narrowNow));
+  check('at 1536 x 949 each saved panel keeps its x, w and h and moves down 15 rows (saved y + 15)', panelsMoved,
+    brief(narrowNow));
+  check('at 1536 x 949 no two blocks overlap', narrowNow !== null && narrowNow.length === 21 && !overlapping(narrowNow));
+  check('showing the layout at 1536 x 949 stores nothing', storageWrites.length === writesWide,
+    storageWrites.length - writesWide + ' new write(s)');
+  sandbox.innerWidth = 1920;
+  sandbox.innerHeight = 950;
+  api.laySync();
+  check('back at 1920 px the saved layout shows again', sameLayout(api.layRead(), savedWide), brief(api.layRead()));
+  check('back at 1920 px nothing new is stored', storageWrites.length === writesWide);
+
+  // 10b. Panels that all start at row 30 or lower: the tiles take their default places and no panel moves.
+  sandbox.innerWidth = 1000;
+  api.laySync();
+  const lowStart = api.layDefaults(true, true).map((it) => (TILES.includes(it.id) ? it : Object.assign({}, it, { y: it.y + 15 })));
+  storageData.set('live-resource-monitor.layout', JSON.stringify({ v: 2, items: lowStart }));
+  sandbox.innerWidth = 1536;
+  sandbox.innerHeight = 949;
+  api = startLayoutCode();
+  api.layInit();
+  const lowShown = api.layRead();
+  const lowTiles = api.layDefaults(false, false).filter((d) => TILES.includes(d.id)).every((d) => sameRect(itemOf(lowShown, d.id), d));
+  const lowPanelsKept = lowStart.filter((s) => !TILES.includes(s.id)).every((s) => {
+    const m = itemOf(lowShown, s.id);
+    return m !== null && m.x === s.x && m.y === s.y && m.w === s.w && m.h === s.h;
+  });
+  check('a saved layout whose panels all start at row 30 or lower moves no panel', lowPanelsKept && lowTiles,
+    brief(lowShown));
+  sandbox.innerWidth = 1920;
+  sandbox.innerHeight = 950;
+  api.laySync();
+
+  // 11. The layout numbers are pinned: the default rectangles as literal numbers (worked out by hand from the layout
+  //     notes, not from the page's functions), the grid at 1799 and 1800 px, the CSS heights and the media query text.
+  const rowsOf = (list) => list.map((r) => ({ id: r[0], x: r[1], y: r[2], w: r[3], h: r[4] }));
+  const PINNED_WIDE_TALL = rowsOf([
+    ['tRouter', 0, 0, 1, 15], ['tCf', 1, 0, 1, 15], ['tGoog', 2, 0, 1, 15], ['tGame', 3, 0, 1, 15],
+    ['tBw', 4, 0, 1, 15], ['tWifi', 5, 0, 1, 15], ['tPkt', 6, 0, 1, 15], ['tGpu', 7, 0, 1, 15],
+    ['tGtemp', 8, 0, 1, 15], ['tVram', 9, 0, 1, 15], ['tCpu', 10, 0, 1, 15], ['tRam', 11, 0, 1, 15],
+    ['p-lat', 0, 15, 8, 70], ['p-lag', 8, 15, 4, 35], ['p-ev', 8, 50, 4, 35],
+    ['p-bw', 0, 85, 6, 51], ['p-gpu', 6, 85, 6, 51], ['p-cpu', 0, 136, 6, 51], ['p-thr', 6, 136, 6, 51],
+    ['p-gtemp', 0, 187, 6, 51], ['p-gpow', 6, 187, 6, 51],
+  ]);
+  const PINNED_NARROW_SHORT = rowsOf([
+    ['tRouter', 0, 0, 2, 15], ['tCf', 2, 0, 2, 15], ['tGoog', 4, 0, 2, 15], ['tGame', 6, 0, 2, 15],
+    ['tBw', 8, 0, 2, 15], ['tWifi', 10, 0, 2, 15], ['tPkt', 0, 15, 2, 15], ['tGpu', 2, 15, 2, 15],
+    ['tGtemp', 4, 15, 2, 15], ['tVram', 6, 15, 2, 15], ['tCpu', 8, 15, 2, 15], ['tRam', 10, 15, 2, 15],
+    ['p-lat', 0, 30, 8, 58], ['p-lag', 8, 30, 4, 29], ['p-ev', 8, 59, 4, 29],
+    ['p-bw', 0, 88, 6, 43], ['p-gpu', 6, 88, 6, 43], ['p-cpu', 0, 131, 6, 43], ['p-thr', 6, 131, 6, 43],
+    ['p-gtemp', 0, 174, 6, 43], ['p-gpow', 6, 174, 6, 43],
+  ]);
+  sandbox.innerWidth = 1920;
+  sandbox.innerHeight = 950;
+  api.layReset();
+  check('the default at 1920 x 950 has the pinned rectangles (one-column tiles, tall)',
+    sameLayout(api.layDefaults(true, true), PINNED_WIDE_TALL), brief(api.layDefaults(true, true)));
+  check('the default at 1536 x 760 has the pinned rectangles (two-column tiles, short)',
+    sameLayout(api.layDefaults(false, false), PINNED_NARROW_SHORT), brief(api.layDefaults(false, false)));
+
+  sandbox.innerWidth = 1799;
+  api.laySync();
+  check('the grid at 1799 px wide shows two-column tiles',
+    api.layHook().active === true && sameLayout(api.layRead(), api.layDefaults(false, true)) &&
+    itemOf(api.layRead(), 'tCf').w === 2, brief(api.layRead()));
+  sandbox.innerWidth = 1800;
+  api.laySync();
+  check('the grid at 1800 px wide shows one-column tiles',
+    sameLayout(api.layRead(), api.layDefaults(true, true)) && itemOf(api.layRead(), 'tCf').w === 1, brief(api.layRead()));
+
+  const css = page.slice(page.indexOf('<style>'), page.indexOf('</style>'));
+  const numberVar = (name) => Number(new RegExp('var ' + name + ' = (\\d+);').exec(page)[1]);
+  const heightsDefault = /\.panels \{[^}]*--h-side: (\d+)px; --h-chart: (\d+)px;/.exec(css);
+  const heightsTall = /@media \(min-height: 950px\) \{ \.panels \{ --h-side: (\d+)px; --h-chart: (\d+)px; \} \}/.exec(css);
+  const tileColumns = /@media \(max-width: (\d+)px\) \{ \.stats \{ grid-template-columns: repeat\(6,/.exec(css);
+  check('the CSS heights by default are LAY_SIDE_ROWS and LAY_CHART_ROWS rows x 8 - 8',
+    heightsDefault !== null && Number(heightsDefault[1]) === numberVar('LAY_SIDE_ROWS') * 8 - 8 &&
+    Number(heightsDefault[2]) === numberVar('LAY_CHART_ROWS') * 8 - 8, heightsDefault ? heightsDefault[0] : 'no rule');
+  check('the CSS heights at min-height 950 px are LAY_SIDE_ROWS_TALL and LAY_CHART_ROWS_TALL rows x 8 - 8',
+    heightsTall !== null && Number(heightsTall[1]) === numberVar('LAY_SIDE_ROWS_TALL') * 8 - 8 &&
+    Number(heightsTall[2]) === numberVar('LAY_CHART_ROWS_TALL') * 8 - 8, heightsTall ? heightsTall[0] : 'no rule');
+  check("the page's media query list has '(min-width: LAY_TILE_WIDE_PX px)' as text",
+    page.includes("'(min-width: " + numberVar('LAY_TILE_WIDE_PX') + "px)'"));
+  check('the CSS has the six-column tile rule at max-width LAY_TILE_WIDE_PX - 1',
+    tileColumns !== null && Number(tileColumns[1]) === numberVar('LAY_TILE_WIDE_PX') - 1,
+    tileColumns ? tileColumns[0] : 'no rule');
+  sandbox.innerWidth = 1920;
+  sandbox.innerHeight = 950;
+  api.laySync();
+
+  // 12. Fix round 2. Each rule of the narrow layout is pinned on a saved layout of its own: a wide layout shown as saved,
+  //     a panel at row 0, the highest panel not listed first, tiles of mixed widths; a tile 14 rows high is refused; a
+  //     layout that the shift would push past the last row shows the default and stores nothing; a change at 1536 px
+  //     shows exactly as stored at 1920 px.
+  const showSaved = (items, width, height) => {
+    sandbox.innerWidth = 1000;
+    api.laySync();                       // take down the grid of the current copy of the page code
+    storageData.set('live-resource-monitor.layout', JSON.stringify({ v: 2, items: items }));
+    sandbox.innerWidth = width;
+    sandbox.innerHeight = height;
+    api = startLayoutCode();
+    api.layInit();
+    return api.layRead();
+  };
+  const wideBase = () => api.layDefaults(true, true).map((it) => Object.assign({}, it));
+  const itemIn = (items, id) => items.find((it) => it.id === id);
+  const panelsMovedBy = (saved, shown, dy) => saved.filter((s) => !TILES.includes(s.id)).every((s) => {
+    const m = itemOf(shown, s.id);
+    return m !== null && m.x === s.x && m.w === s.w && m.h === s.h && m.y === s.y + dy;
+  });
+  const tilesAtDefault = (shown, tall) => api.layDefaults(false, tall).filter((d) => TILES.includes(d.id))
+    .every((d) => sameRect(itemOf(shown, d.id), d));
+
+  // a wide saved layout with two tiles swapped: shown exactly at 1920, and again after a visit to 1536
+  const swapped = wideBase();
+  const swapA = itemIn(swapped, 'tRouter');
+  const swapB = itemIn(swapped, 'tCf');
+  const swapX = swapA.x;
+  swapA.x = swapB.x;
+  swapB.x = swapX;
+  const shownSwapped = showSaved(swapped, 1920, 950);
+  check('a wide saved layout with two tiles swapped shows exactly as saved at 1920 x 950',
+    sameLayout(shownSwapped, swapped), brief(shownSwapped));
+  const writesSwapped = storageWrites.length;
+  sandbox.innerWidth = 1536;
+  sandbox.innerHeight = 949;
+  api.laySync();
+  sandbox.innerWidth = 1920;
+  sandbox.innerHeight = 950;
+  api.laySync();
+  check('after a visit to 1536 x 949 the 1920 px layout is the saved one again',
+    sameLayout(api.layRead(), swapped), brief(api.layRead()));
+  check('the visit to 1536 x 949 stores nothing', storageWrites.length === writesSwapped);
+
+  // one change at 1536 px is stored, and at 1920 px the layout shown is exactly what was stored
+  sandbox.innerWidth = 1536;
+  sandbox.innerHeight = 949;
+  api.laySync();
+  api.laySetEditing(true);
+  press(blockOf('tCpu').el, 'ArrowDown', false);
+  const storedAfterChange = storedItems();
+  check('one change at 1536 x 949 is stored', storageWrites.length === writesSwapped + 1 && storedAfterChange !== null,
+    String(storageWrites.length - writesSwapped) + ' write(s)');
+  sandbox.innerWidth = 1920;
+  sandbox.innerHeight = 950;
+  api.laySync();
+  check('at 1920 px after that change the shown layout is exactly the stored one',
+    storedAfterChange !== null && sameLayout(api.layRead(), storedAfterChange), brief(api.layRead()));
+
+  // a saved panel at row 0 (p-lag, not the first listed): the panels move down 30 rows, the tiles to row 30
+  const topZero = wideBase();
+  topZero.forEach((it) => { if (TILES.includes(it.id)) it.y = 300; });
+  itemIn(topZero, 'p-lag').y = 0;
+  const shownTop = showSaved(topZero, 1536, 949);
+  check('a saved panel at row 0 moves every panel down 30 rows at 1536 x 949, tiles at their default places',
+    tilesAtDefault(shownTop, false) && panelsMovedBy(topZero, shownTop, 30), brief(shownTop));
+
+  // tiles of mixed widths: tRam two wide and the others one wide is still a narrow saved layout
+  const mixed = wideBase();
+  mixed.forEach((it) => { if (TILES.includes(it.id)) it.y = 300; });
+  const mixedRam = itemIn(mixed, 'tRam');
+  mixedRam.x = 10;
+  mixedRam.w = 2;
+  mixedRam.y = 315;
+  const shownMixed = showSaved(mixed, 1536, 949);
+  check('tiles of mixed widths count as a narrow saved layout: defaults for tiles, panels move down 15 rows',
+    tilesAtDefault(shownMixed, false) && panelsMovedBy(mixed, shownMixed, 15), brief(shownMixed));
+
+  // the page check refuses a tile 14 rows high (tiles are 15 rows high at least)
+  const shortTile = wideBase();
+  itemIn(shortTile, 'tRouter').h = 14;
+  check('the page check refuses a tile 14 rows high', api.layCheck({ v: 2, items: shortTile }) === null);
+  check('the page check accepts a tile 15 rows high', api.layCheck({ v: 2, items: wideBase() }) !== null);
+
+  // the shift would push p-gpow past the last row (800): the default shows, and nothing is stored
+  const lowPanels = wideBase();
+  itemIn(lowPanels, 'p-gtemp').x = 6;
+  itemIn(lowPanels, 'p-gtemp').y = 698;
+  itemIn(lowPanels, 'p-gpow').y = 749;
+  const shownLow = showSaved(lowPanels, 1536, 949);
+  const lowText = storedText();
+  const writesLow = storageWrites.length;
+  check('a saved layout that the shift would push past the last row shows the default at 1536 x 949',
+    sameLayout(shownLow, api.layDefaults(false, false)), brief(shownLow));
+  check('the default shown for that layout has no two blocks overlapping',
+    shownLow !== null && shownLow.length === 21 && !overlapping(shownLow));
+  check('showing that layout stores nothing and the stored value is unchanged',
+    storedText() === lowText && storageWrites.length === writesLow);
+  sandbox.innerWidth = 1920;
+  sandbox.innerHeight = 950;
+  api.laySync();
 
   // Information only: what GridStack's save() leaves out at the current layout (not a check).
   const saved = api.LAY.grid.save(false, false);
