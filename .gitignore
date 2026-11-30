@@ -14,3 +14,7 @@ thresholds.json
 /GATES.md
 /.claude/
 /staging/
+
+# Local only: planning reports and ticket drafts
+/report/
+/tickets/
