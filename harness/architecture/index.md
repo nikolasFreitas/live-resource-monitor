@@ -30,6 +30,7 @@ Paths in backticks start at the project root. Short module names such as `app.py
 | [decisions](decisions.md) | Why it is built this way | Questioning a design choice |
 | [testing](testing.md) | Windows and container tests, demo checks, browser checklist, overhead, unverified parts | Verifying |
 | [change guide](change-guide.md) | Checklist and step-by-step recipes | Writing the plan |
+| [issue status](issue-status.md) | What each GitHub issue status means, who sets it, and how | Starting, handing over or finishing a ticket |
 
 ## Change map
 All "test_..." names are files in `tests/`. "Browser" means the [checklist](testing.md#browser-checklist).
