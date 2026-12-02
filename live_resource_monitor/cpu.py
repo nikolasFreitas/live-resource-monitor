@@ -154,7 +154,7 @@ def compute_load(prev: list | None, cur: list | None) -> dict:
     idles = []
     dpcs = []
     irqs = []
-    for before, after in zip(prev, cur):
+    for before, after in zip(prev, cur, strict=True):
         d_idle = after[0] - before[0]
         d_total = (after[1] + after[2]) - (before[1] + before[2])
         d_dpc = after[3] - before[3]
@@ -171,7 +171,7 @@ def compute_load(prev: list | None, cur: list | None) -> dict:
         return _unavailable_load(count)
 
     cores = []
-    for d_total, d_idle in zip(totals, idles):
+    for d_total, d_idle in zip(totals, idles, strict=True):
         if d_total == 0:
             cores.append(0.0)
         else:

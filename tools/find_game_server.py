@@ -368,7 +368,7 @@ def _seconds(text):
     try:
         value = int(text)
     except ValueError:
-        raise argparse.ArgumentTypeError("must be a whole number from %d to %d" % (MIN_SECONDS, MAX_SECONDS))
+        raise argparse.ArgumentTypeError("must be a whole number from %d to %d" % (MIN_SECONDS, MAX_SECONDS)) from None
     if not MIN_SECONDS <= value <= MAX_SECONDS:
         raise argparse.ArgumentTypeError("must be from %d to %d" % (MIN_SECONDS, MAX_SECONDS))
     return value

@@ -5,11 +5,19 @@ using.
 
 ## Windows tests
 ```powershell
-python -m unittest discover -s tests
-python -m unittest discover -s tests -p "test_thresholds.py" -v
+python -m pytest tests
+python -m pytest tests/test_thresholds.py -v
+python -m pytest tests --cov=live_resource_monitor --cov-branch --cov-report=term-missing
 ```
+Where a ticket shows a `python -m unittest` command, run the pytest equivalent (`python -m pytest <folder or file>`,
+`-k <name>` for one class), because the unittest command misses plain pytest functions.
 Windows is the full run. On a Windows PC with `nvml.dll` and Node.js, from a terminal that is not elevated,
 nothing should be skipped.
+
+```powershell
+.venv\Scripts\pre-commit run --all-files --hook-stage pre-push
+```
+The pre-push stage runs ruff, mypy (hook `mypy`) and the unit suite (hook `unit-tests`). mypy is not part of the unit tests: it runs at pre-push, and CI's checks job will run it too once CI is set up.
 
 | Module | Covers | What it touches for real | Off Windows |
 |---|---|---|---|
@@ -51,13 +59,13 @@ node tests/layout_script_check.js live_resource_monitor/static/index.html live_r
   page script.
 
 ## Container tests
-Needs Docker with Linux containers. The image holds a copy of the code: **rebuild after every change**.
+Needs Docker with Linux containers; the build installs pytest from PyPI. The image holds a copy of the code: **rebuild after every change**.
 ```powershell
 docker build -t live-resource-monitor .
-docker run --rm live-resource-monitor python -m unittest discover -s tests
-docker run --rm live-resource-monitor python -m unittest discover -s tests -v
+docker run --rm live-resource-monitor python -m pytest tests -p no:cacheprovider
+docker run --rm live-resource-monitor python -m pytest tests -rs -p no:cacheprovider
 ```
-The runs must end `OK` with no failures or errors. Skips are expected; `-v` shows each reason. The Linux run
+The runs must end with no failures or errors. Skips are expected; `-rs` shows each reason. The Linux run
 never replaces the Windows run: CPU maths, the `netmon` logic and the Windows queries are not checked there. The
 image has no Node.js, so `LayoutScriptTest` is skipped in it too.
 

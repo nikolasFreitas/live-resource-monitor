@@ -6,6 +6,8 @@ because pings and counters are evidence, not proof.
 """
 
 import math
+from collections.abc import Callable
+from typing import cast
 
 BAD = "bad"
 WARN = "warn"
@@ -141,7 +143,8 @@ def _judge(target, remote):
 def _internet(cloudflare, google):
     """The milder of the judged anchors (ok < warn < bad); None when neither is judged."""
     judged = [health for health in (cloudflare, google) if health is not None]
-    return min(judged, key=_SEVERITY.get) if judged else None
+    # judged holds only OK, WARN or BAD (from _judge), all keys of _SEVERITY. The cast fixes .get's typing only.
+    return min(judged, key=cast("Callable[[str], int]", _SEVERITY.get)) if judged else None
 
 
 def _troubled(health):

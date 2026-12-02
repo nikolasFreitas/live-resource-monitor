@@ -12,6 +12,7 @@ import base64
 import collections
 import contextlib
 import io
+import itertools
 import json
 import os
 import struct
@@ -678,11 +679,11 @@ class ClientQueueTest(unittest.IsolatedAsyncioTestCase):
         tracemalloc.start()
         try:
             await asyncio.gather(*(server._send_stream(srv._Client(writer), stream)
-                                   for writer, stream in zip(writers, streams)))
+                                   for writer, stream in zip(writers, streams, strict=True)))
             _, peak = tracemalloc.get_traced_memory()
         finally:
             tracemalloc.stop()
-        for writer, stream in zip(writers, streams):
+        for writer, stream in zip(writers, streams, strict=True):
             self.assertEqual(writer.count, len(stream.header) + stream.size)
         # A whole-history copy would be about 19 MB per client; one chunk is about 0.3 MB.
         self.assertLess(peak, 4 * 1024 * 1024, peak)
@@ -985,10 +986,10 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNotNone(reading)
             utils.append(reading["util_pct"])
         ws.close()
-        gaps = [later - earlier for earlier, later in zip(arrivals, arrivals[1:])]
+        gaps = [later - earlier for earlier, later in itertools.pairwise(arrivals)]
         self.assertLess(max(gaps), 0.6, gaps)
         # The ticks that wait for the stalled read reuse the last good reading (same read count).
-        self.assertTrue(any(a == b for a, b in zip(utils, utils[1:])), utils)
+        self.assertTrue(any(a == b for a, b in itertools.pairwise(utils)), utils)
 
     async def test_gpu_hang_keeps_the_stream_flowing_and_goes_null_after_about_two_seconds(self):
         gpu = FakeGpu()
@@ -1006,7 +1007,7 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             readings.append(message["sample"]["gpu"])
         release.set()
         ws.close()
-        gaps = [later - earlier for earlier, later in zip(arrivals, arrivals[1:])]
+        gaps = [later - earlier for earlier, later in itertools.pairwise(arrivals)]
         self.assertLess(max(gaps), 0.6, gaps)
         self.assertIn(None, readings)
         first_null = readings.index(None)

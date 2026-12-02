@@ -14,7 +14,7 @@ A lightweight live CPU, GPU and game-network dashboard for Windows, to help find
 ## Requirements
 
 - Windows 11. Developed and tested with Python 3.15.
-- No administrator rights and no packages to install. The code uses only the Python standard library.
+- No administrator rights, and no packages to install for the monitor. The monitor uses only the Python standard library.
 - GPU values need an NVIDIA card and driver. Without them, the GPU readings stay null.
 
 ## Run it
@@ -40,9 +40,10 @@ A Linux container cannot read the CPU, memory, GPU, Wi-Fi or router of the Windo
 
 Then open http://127.0.0.1:8780. The container is removed when it stops.
 
-    docker run --rm live-resource-monitor python -m unittest discover -s tests
+    docker run --rm live-resource-monitor python -m pytest tests -p no:cacheprovider
 
-The tests of Windows-only code are meant for Windows. Run the full set there with `python -m unittest discover -s tests`.
+The build installs pytest from PyPI, so it needs internet access. The tests of Windows-only code are meant for Windows.
+Run the full set there with `python -m pytest tests`.
 
 ## Arrange the dashboard
 
@@ -63,6 +64,35 @@ Limits you set on the page are saved to `thresholds.json` in the project folder,
 - The exit codes are listed in the `--help` text.
 
 It reads only the IPv4 and UDP headers of packets, keeps no payload bytes, writes nothing to disk and sends no packets. **Live capture has not been tested.** Windows Firewall can hide inbound packets, so a count of 0 does not prove the server is silent. Some anti-cheat systems dislike packet-capture tools, so using this tool is your choice.
+
+## Developer setup
+
+Running the monitor needs no setup. These steps are for running the tests and the commit and push checks. You need
+Python 3.15, the version the monitor is developed with (the hook tools need 3.11 or newer), and git on PATH. Node.js is
+not needed. From the project root, in PowerShell:
+
+    py -3 -m venv .venv
+    .venv\Scripts\python -m pip install -r requirements-dev.txt
+    .venv\Scripts\pre-commit install --hook-type pre-commit --hook-type pre-push
+
+Every commit runs ruff and a gitleaks secret check, and every push also runs ruff, mypy and the unit tests. The first use of
+each hook downloads its environment, so it needs the internet. A fresh clone needs the install commands again. Before a
+push, you can run the pre-push checks, ruff, mypy and the unit tests:
+
+    .venv\Scripts\pre-commit run --all-files --hook-stage pre-push
+
+mypy, the type check, is pre-push only: it does not run at commit. To run it alone:
+
+    .venv\Scripts\pre-commit run mypy --all-files --hook-stage pre-push
+
+Hooks can be skipped with `--no-verify`.
+
+The gitleaks check runs at commit time, not at push time, so the push command above does not run it. To run it by
+hand, use `.venv\Scripts\pre-commit run gitleaks --all-files`; it checks staged changes. It refuses a commit that adds a
+secret, such as a key or token, and the output hides the secret's value. The first run needs Go, which the hook sets up
+itself: it downloads Go and builds gitleaks, which takes several hundred MB of disk in pre-commit's cache and Go's build
+cache. It has run on Windows 11 without errors. If the hook cannot run, set `$env:SKIP='gitleaks'` in PowerShell, make
+the commit, then run `Remove-Item Env:SKIP`. A later CI secret scan will be the second check.
 
 ## Privacy and security
 
