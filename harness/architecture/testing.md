@@ -30,6 +30,7 @@ The pre-push stage runs ruff, mypy (hook `mypy`) and the unit suite (hook `unit-
 | `tests/test_netmon.py` | Ping statistics, collector logic | `LiveNetmonTests` reads counters and **pings** the default gateway, `1.1.1.1`, `8.8.8.8` and `192.0.2.1` | Whole module skipped |
 | `tests/test_cpu_gpu.py` | CPU and GPU maths and readers | Live CPU reads; live GPU reads if `nvml.dll` exists | CPU classes and `LiveGpuTests` skipped; pure GPU logic runs |
 | `tests/test_find_game_server.py` | Finder logic | Process list, an own UDP socket, local address lookup, runs the script without capture | `LiveWin32Tests`, `CaptureTests` and the not-elevated test skipped |
+| `tests/test_architecture.py` | Each module has a layer; imports follow [code structure](code-structure.md) | Reads source files | All runs |
 
 - A test that needs Windows is skipped elsewhere with a reason that starts `needs Windows:`. The reason for
   `LayoutScriptTest` is `needs node`. Do not skip or loosen a test because it fails.
