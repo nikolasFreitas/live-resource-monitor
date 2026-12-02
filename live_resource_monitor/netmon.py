@@ -10,6 +10,7 @@ SSIDs, BSSIDs, MAC addresses and Wi-Fi profile names are never read or returned.
 
 import collections
 import ctypes
+import itertools
 import os
 import socket
 import statistics
@@ -311,7 +312,7 @@ def _window_stats(values: list) -> dict:
     ordered = sorted(ok)
     med = statistics.median(ok)
     rank = (95 * k + 99) // 100  # ceil(0.95 * k) in integer arithmetic
-    diffs = [abs(b - a) for a, b in zip(ok, ok[1:])]
+    diffs = [abs(b - a) for a, b in itertools.pairwise(ok)]
     threshold = max(2 * med, med + 25)
     return {
         "n": n,

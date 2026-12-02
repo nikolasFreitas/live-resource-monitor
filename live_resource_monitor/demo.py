@@ -16,6 +16,7 @@ the previous sample (sent, lost, rtt_ms), and the 30 s window figures come from 
 """
 
 import hashlib
+import itertools
 import math
 import statistics
 import time
@@ -59,7 +60,7 @@ _GAME = (38.0, 2.0, 0.0, False)
 
 
 def _path(phase: float, path: tuple) -> float:
-    for (x0, y0), (x1, y1) in zip(path, path[1:]):
+    for (x0, y0), (x1, y1) in itertools.pairwise(path):
         if x0 <= phase < x1:
             return y0 + (y1 - y0) * (phase - x0) / (x1 - x0)
     return path[-1][1]  # not reached: phase is always in [0, CYCLE_S)
@@ -90,7 +91,7 @@ def _window_stats(values: list) -> dict:
     ordered = sorted(ok)
     median = statistics.median(ok)
     rank = (95 * k + 99) // 100  # ceil(0.95 * k) in integer arithmetic
-    diffs = [abs(b - a) for a, b in zip(ok, ok[1:])]
+    diffs = [abs(b - a) for a, b in itertools.pairwise(ok)]
     threshold = max(2 * median, median + 25)
     return {
         "n": n,

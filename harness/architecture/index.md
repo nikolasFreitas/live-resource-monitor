@@ -54,7 +54,8 @@ All "test_..." names are files in `tests/`. "Browser" means the [checklist](test
 ## Rules that must never break
 Full text, reasons and tests: [constraints](constraints.md).
 
-- C1: standard library only; nothing from the internet; one bundled library, never edited.
+- C1: the monitor uses the standard library only (developer tools, CI and tests may use pinned libraries); nothing
+  from the internet; one bundled library, never edited.
 - C2, C3: no admin rights in the monitor; never touch the game process.
 - C4, C5: loopback only (one demo exception); keep the `Host`, `Origin` and input checks.
 - C6, C7: only the listed pings leave the PC; no Wi-Fi names or hardware addresses.
@@ -72,4 +73,4 @@ Full text, reasons and tests: [constraints](constraints.md).
   `python -c "from live_resource_monitor.thresholds import default_config; print(default_config())"`.
 - Where a document and the code disagree, the code shows what happens. Say so, then fix the document, or the code
   if it breaks a rule.
-- Line limits: this page 110; `limits.md`, `protocol.md`, `modules.md`, `data-sources.md` 220; others 160.
+- Line limits: this page 110; `limits.md`, `protocol.md`, `modules.md`, `data-sources.md`, `testing.md` 220; others 160.

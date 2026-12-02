@@ -12,6 +12,7 @@ import math
 import os
 import statistics
 import tempfile
+from typing import Any
 
 VERSION = 1
 MAX_FILE_BYTES = 64 * 1024
@@ -47,7 +48,8 @@ _SPEC = (
     ("down_mbps", "Download", "Mbps", "above", 0, 10000, False, 100, None, 10, 10),
 )
 
-METRICS = {}  # id -> {"label", "unit", "direction", "min", "max"}, in the approved file's order
+# id -> {"label", "unit", "direction", "min", "max"}, in the approved file's order
+METRICS: dict[str, dict[str, Any]] = {}
 _DEFAULT_LIMITS = {}  # id -> {"enabled", "warn", "crit", "for_s", "clear_margin"}
 for _row in _SPEC:
     _mid, _label, _unit, _direction, _lo, _hi, _enabled, _warn, _crit, _for_s, _margin = _row
@@ -117,11 +119,12 @@ def _check_order(mid: str, merged: dict) -> None:
             raise ValueError(f"{mid}: for a below limit crit must be less than warn, or null")
 
 
-def apply_changes(config: dict, changes: dict) -> dict:
+def apply_changes(config: dict, changes: object) -> dict:
     """A new config with the changes applied; the input is not changed.
 
-    changes is {id: {key: value}} with any subset of metrics and keys. Everything is checked first:
-    one bad change raises ValueError (naming the metric and the rule) and nothing is applied.
+    changes is {id: {key: value}} with any subset of metrics and keys; anything that is not a dict of
+    that shape raises ValueError. Everything is checked first: one bad change raises ValueError (naming
+    the metric and the rule) and nothing is applied.
     """
     if not isinstance(changes, dict):
         raise ValueError("changes must be an object of metric id to settings")
@@ -289,7 +292,7 @@ class _Track:
                  "clear_since", "last_value_t", "window", "pushed_t", "peak_dirty")
 
     def __init__(self) -> None:
-        self.event = None  # the open event dict, or None
+        self.event: dict[str, Any] | None = None  # the open event dict, or None
         self.run_start = None  # first past-limit time of the pending for_s run
         self.run_level = None
         self.run_peak = None
@@ -297,8 +300,9 @@ class _Track:
         self.last_past = None  # last time the value was past the limit
         self.clear_since = None  # since when the value has been cleared while an event is open
         self.last_value_t = None  # last time a non-null value arrived
-        self.window = collections.deque()  # (t, value) of recent non-null values (gpu_drop busy test)
-        self.pushed_t = None  # event time of the last copy of the open event sent to the page
+        # (t, value) of recent non-null values (gpu_drop busy test)
+        self.window: collections.deque[tuple[int, float]] = collections.deque()
+        self.pushed_t: int | None = None  # event time of the last copy of the open event sent to the page
         self.peak_dirty = False  # the open event's peak grew since that copy
 
 
@@ -318,16 +322,16 @@ class ThresholdEngine:
         self._max_events = max_events
         self._limits = {mid: dict(config["metrics"][mid]) for mid in METRICS}
         self._tracks = {mid: _Track() for mid in METRICS}
-        self._events = []
+        self._events: list[dict[str, Any]] = []
         self._next_id = 1
-        self._last_t = None
-        self._pruned_at = None
+        self._last_t: int | None = None
+        self._pruned_at: int | None = None
 
     def feed(self, t_ms: int, values: dict) -> list:
         """Apply one sample. Returns copies of the events this call opened, escalated or closed, and of
         open events whose peak grew (at most once per PEAK_PUSH_MS of event time per event)."""
         t = int(t_ms)
-        changed = {}
+        changed: dict[int, dict[str, Any]] = {}
         if self._last_t is not None:
             step = t - self._last_t
             if step < -BACKWARD_RESET_MS or step > GAP_RESET_MS:

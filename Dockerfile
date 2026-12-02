@@ -7,7 +7,7 @@ FROM python:3.15-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-# Fixed, non-root user. No packages are installed.
+# Fixed, non-root user. The monitor needs no packages; pytest is installed only to run the tests.
 RUN groupadd --gid 10001 app \
  && useradd --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 
@@ -16,6 +16,8 @@ WORKDIR /app
 COPY live_resource_monitor ./live_resource_monitor
 COPY tests ./tests
 COPY tools ./tools
+
+RUN pip install --no-cache-dir pytest==9.2.0
 
 USER 10001:10001
 
