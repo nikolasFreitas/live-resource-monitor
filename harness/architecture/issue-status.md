@@ -7,7 +7,7 @@ record of it: do not copy it into files, issue text or labels.
 | Status | Meaning here | Set it when |
 |---|---|---|
 | Backlog | Not picked up | Default. Set it again if the work is put back |
-| Todo | In the current piece of work, not started | The work that includes this ticket is approved |
+| Todo | Reserved for approved work, not started | The work that includes this ticket is approved. Take it only if that work is yours |
 | In progress | Being built or fixed | Someone starts building it, or starts a fix after a review |
 | In review | Built, now being checked | QA or review starts, or its pull request opens |
 | Done | Merged into `main`, acceptance criteria checked | After the merge. This closes the issue as completed |
@@ -20,8 +20,10 @@ shows what a ticket waits for under **Relationships** on the issue.
 ## Who updates it, and when
 - The session that runs the work (the orchestrator) updates the status. Workers and reviewers do not.
 - Update it when the state changes, one ticket at a time. Only tickets actually being worked on move.
-- Before starting a ticket, read its status. If it is already **In progress** or **In review**, someone else may
-  be working on it: ask the owner first.
+- Choose what to work on by the [work plan](work-plan.md). Before you start a ticket, read its status. Never start
+  one that is **In progress** or **In review**: another session may be working on it. Take the next one in the plan,
+  or ask the owner.
+- Claim a ticket by setting **In progress** when you start, before you edit anything.
 - When a session stops with work unfinished, leave the status true and say what is left.
 - Status changes need no separate approval. Comments, closing an issue by hand and any other change to an issue
   still need the owner's approval.

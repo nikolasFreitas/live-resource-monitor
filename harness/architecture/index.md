@@ -31,6 +31,7 @@ Paths in backticks start at the project root. Short module names such as `app.py
 | [testing](testing.md) | Windows and container tests, demo checks, browser checklist, overhead, unverified parts | Verifying |
 | [change guide](change-guide.md) | Checklist and step-by-step recipes | Writing the plan |
 | [issue status](issue-status.md) | What each GitHub issue status means, who sets it, and how | Starting, handing over or finishing a ticket |
+| [work plan](work-plan.md) | Every ticket in groups, the order to do them in, how to pick work, the group graph | Choosing what to work on next |
 
 ## Change map
 All "test_..." names are files in `tests/`. "Browser" means the [checklist](testing.md#browser-checklist).
@@ -51,6 +52,7 @@ All "test_..." names are files in `tests/`. "Browser" means the [checklist](test
 | The match-server finder | [modules](modules.md), [constraints](constraints.md) | `tools/find_game_server.py` | test_find_game_server; live capture stays unverified |
 | Demo mode | [overview](overview.md#demo-mode), [constraints](constraints.md) | `live_resource_monitor/demo.py`, `app.py`, page | test_demo; demo in a browser |
 | Docker | [overview](overview.md#docker-shape), [decisions](decisions.md), [testing](testing.md#container-tests) | `Dockerfile`, `.dockerignore`, `README.md` | Build, container tests, health check |
+| Choosing or starting a ticket | [work plan](work-plan.md), [issue status](issue-status.md) | The issue's GitHub status | The status reads back as set |
 
 ## Rules that must never break
 Full text, reasons and tests: [constraints](constraints.md).
