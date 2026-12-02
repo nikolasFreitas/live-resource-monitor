@@ -5,8 +5,9 @@ Reasons in longer form: [decisions](decisions.md). Test classes live in `tests/`
 protects the rule.
 
 ## C1. Standard library only, nothing from the internet
-- Rule: Python imports the standard library only. No `pip install`. The page loads nothing from the internet:
-  besides itself, only the one bundled library, GridStack (MIT), served by the monitor from
+- Rule: Python imports the standard library only. The monitor needs no `pip install`; developer tools, CI and tests
+  may use pinned community libraries that are widely used and actively updated. The page loads nothing from the
+  internet: besides itself, only the one bundled library, GridStack (MIT), served by the monitor from
   `live_resource_monitor/static/vendor/gridstack/`. Its three files are never edited. Any other third-party code
   needs the owner's decision.
 - Why: it runs on a plain Python install and works offline, with one pinned piece of third-party code to trust

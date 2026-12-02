@@ -15,7 +15,9 @@ import signal
 import sys
 import time
 import webbrowser
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any, cast
 
 from live_resource_monitor.addresses import validate_game_server
 from live_resource_monitor.demo import DemoCpuCollector, DemoGpuCollector, DemoNetworkCollector
@@ -45,7 +47,7 @@ GPU_WAIT_S = 0.03  # the longest a tick waits for a GPU read
 GPU_STALE_S = 2.0  # an older GPU reading is never reused
 GPU_STOP_WAIT_S = 1.0  # stop() waits this long for a GPU read in flight
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
-_JSON = {"separators": (",", ":"), "allow_nan": False}
+_JSON: dict[str, Any] = {"separators": (",", ":"), "allow_nan": False}
 LAG_WINDOW_MS = 30000  # the lag check counts events open, or ended, within this long
 REPLAY_CHUNK = 500  # stored samples fed between two awaits during a replay
 REPLAY_SLICE_S = 0.010  # ...or after this much work, whichever comes first
@@ -91,7 +93,7 @@ async def _feed_replay(engine, pending: list):
         began = time.perf_counter()
         while index < stop:
             t_ms, values = pending[index]
-            engine.feed(t_ms, dict(zip(_METRIC_IDS, values)))
+            engine.feed(t_ms, dict(zip(_METRIC_IDS, values, strict=True)))
             index += 1
             if time.perf_counter() - began >= REPLAY_SLICE_S:
                 break
@@ -163,6 +165,9 @@ class MonitorApp:
         self._interval_s = self.interval_ms / 1000.0
         self._ttl_s = float(ttl_s)
         self._game_server = None if game_server in (None, "") else validate_game_server(game_server)
+        make_cpu: Callable[[], Any]
+        make_gpu: Callable[[], Any]
+        make_net: Callable[[Any], Any]
         if self.demo:
             make_cpu, make_gpu, make_net = DemoCpuCollector, DemoGpuCollector, DemoNetworkCollector
         else:
@@ -177,15 +182,16 @@ class MonitorApp:
                 net.set_game_server(self._game_server)
         self.history = TtlStore(ttl_s=ttl_s, max_items=HISTORY_MAX_ITEMS)
         self._recent = TtlStore(ttl_s=RECENT_WINDOW_S)
-        self._server = None
-        self._sample_task = None
+        self._server: MonitorServer | None = None
+        self._sample_task: asyncio.Task[None] | None = None
         self._changed = asyncio.Event()
         self._diagnosis_json = "[]"
         self._diagnosis_due = 0.0
-        self._logged = {}
+        self._logged: dict[str, type[BaseException]] = {}
         self._gpu_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="lrm-gpu")
-        self._gpu_future = None  # the GPU read in flight, if any
-        self._gpu_last = None  # (reading, monotonic time it was read) of the last good read
+        self._gpu_future: asyncio.Future[Any] | None = None  # the GPU read in flight, if any
+        # (reading, monotonic time it was read) of the last good read
+        self._gpu_last: tuple[Any, float] | None = None
         self._started = False
         self._stopped = False
         if config_path is None:  # defaults only: nothing is ever written (tests)
@@ -198,8 +204,8 @@ class MonitorApp:
             log.warning("thresholds: %s", self._config_warning)
         self._engine = ThresholdEngine(self._config, ttl_s=self._ttl_s)  # the live engine
         self._values = TtlStore(ttl_s=ttl_s, max_items=HISTORY_MAX_ITEMS)  # (t_ms, values) per sample
-        self._replay_task = None
-        self._latest_t = None
+        self._replay_task: asyncio.Task[None] | None = None
+        self._latest_t: int | None = None
         self._latest_wifi = False
 
     # -- lifecycle -------------------------------------------------------
@@ -360,7 +366,9 @@ class MonitorApp:
     def _take_gpu(self):
         future, self._gpu_future = self._gpu_future, None
         try:
-            reading = _finite(future.result())
+            # Called only while the read is still set in self._gpu_future;
+            # stop() clears it only after the sample loop has ended.
+            reading = _finite(cast("asyncio.Future[Any]", future).result())
         except Exception as exc:
             # A failed read is null for this tick, never the older good reading.
             self._log_once("gpu", exc)
@@ -484,7 +492,7 @@ class MonitorApp:
         """One finding per metric with an event open, or ended within the last 30 s."""
         if self._latest_t is None:
             return []
-        by_metric = {}
+        by_metric: dict[str, list[dict[str, Any]]] = {}
         for event in self._engine.recent(self._latest_t - LAG_WINDOW_MS):
             by_metric.setdefault(event["metric"], []).append(event)
         return [self._limit_finding(mid, by_metric[mid]) for mid in METRICS if mid in by_metric]

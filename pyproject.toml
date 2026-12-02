@@ -1,0 +1,23 @@
+[tool.ruff]
+target-version = "py315"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config"
+
+[tool.mypy]
+files = ["live_resource_monitor", "tools"]
+check_untyped_defs = true
+platform = "win32"
+
+[[tool.mypy.overrides]]
+module = [
+    "live_resource_monitor.cpu",
+    "live_resource_monitor.gpu",
+    "live_resource_monitor.netmon",
+    "find_game_server",
+]
+ignore_errors = true

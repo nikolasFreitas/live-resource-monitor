@@ -6,6 +6,8 @@ __pycache__/
 thresholds.json
 *.log
 .env
+.env.*
+*.env
 
 # Local only: build notes and tool settings, not published
 /briefs/
@@ -18,3 +20,11 @@ thresholds.json
 # Local only: planning reports and ticket drafts
 /report/
 /tickets/
+
+# Local tool environments and caches
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage

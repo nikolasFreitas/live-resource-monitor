@@ -327,7 +327,7 @@ class MonitorServer:
         self._health = health  # () -> dict
         self._extra = extra  # () -> list[dict] | None: queued after the history on connect, in one step
         self.port = int(port)  # becomes the actual port after start()
-        self._listener = None
+        self._listener: asyncio.Server | None = None
         self._clients: set = set()
         self._writers: set = set()
         self._tasks: set = set()

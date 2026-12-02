@@ -6,6 +6,7 @@ Pure Python, no I/O. The clock is injectable so tests can control time.
 import collections
 import threading
 import time
+from typing import Any
 
 
 class TtlStore:
@@ -23,7 +24,7 @@ class TtlStore:
         self._ttl_s = float(ttl_s)
         self._max_items = max_items
         self._clock = clock
-        self._items = collections.deque()  # (stored_at, item), oldest first
+        self._items: collections.deque[tuple[float, Any]] = collections.deque()  # (stored_at, item), oldest first
         self._lock = threading.Lock()
 
     def append(self, item) -> None:

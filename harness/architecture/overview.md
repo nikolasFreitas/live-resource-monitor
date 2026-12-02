@@ -136,7 +136,7 @@ Connection order and message formats: [protocol](protocol.md).
 ## Docker shape
 The image is for the demo and the tests only ([why](decisions.md#d17-docker-is-for-the-demo-and-tests-only)).
 
-- `Dockerfile`: `python:3.15-slim`, no added packages, user `10001:10001`, `WORKDIR /app`, bytecode writing off
+- `Dockerfile`: `python:3.15-slim`, only pytest added, to run the tests, user `10001:10001`, `WORKDIR /app`, bytecode writing off
   and unbuffered output. It copies only `live_resource_monitor/`, `tests/` and `tools/`; `.dockerignore` denies
   everything else and bytecode. So tests must not need files outside those folders.
 - Command: `python -m live_resource_monitor --demo --bind 0.0.0.0 --port 8780 --no-browser`, with `EXPOSE 8780`.
