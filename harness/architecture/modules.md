@@ -7,6 +7,7 @@ How they connect: [overview](overview.md). "Portable" means it imports and works
   the top. It imports `cpu`, `gpu` and `netmon` only when it builds a real collector (`_real_cpu`, `_real_gpu`,
   `_real_net`). Keep it that way: it is what lets the core run on Linux.
 - `demo.py` and `netmon.py` import `addresses`. `__main__.py` imports `app`. No other module imports a sibling.
+- Layers and the imports each may use: [code structure](code-structure.md); `tests/test_architecture.py` checks them.
 
 ## `live_resource_monitor/__init__.py`
 Empty package marker. Portable. No tests of its own. Change it: normally never.

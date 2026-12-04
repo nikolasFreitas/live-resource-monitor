@@ -14,7 +14,7 @@ The server reads these files again for every request.
 
 Script sections, in order (search the comment headers): state; data and TTL; bucketing, axes, line runs, sample lookup; **limits pure** (no DOM, between `BEGIN` and `END`); crosshair; chart object (`makeChart`); stat tiles;
 throttle chips and thread bars; lag check; events; chart and stat definitions; render loop; limits editor; sound; info data and popovers; connection; server messages (`handleMessage`, `setDemo`, `helloThresholds`); controls
-(`init`); test hooks; **layout pure** (between `BEGIN layout pure` and `END layout pure`); layout controller.
+(`init`); test hooks; **layout pure** (between `BEGIN layout pure` and `END layout pure`); layout controller. Their layers: [code structure](code-structure.md#page-layers).
 
 Data flow: `handleMessage` updates state (`setHistory`, `ingest`, `applyEvents`, `applyThresholds`) and sets `S.dirty`. `frame` calls `renderAll` only when dirty, not paused and visible. Pause freezes drawing, not intake;
 the event list and tags still update.

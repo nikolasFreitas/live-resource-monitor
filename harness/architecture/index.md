@@ -9,7 +9,7 @@ with one bundled library. Limits turn readings into events; a lag check names th
 ## How to use this folder
 1. Find your task in the change map. Read only the documents in that row, then the code you will edit.
 2. Check the rules at the bottom of this page.
-3. Plan with the checklist in the [change guide](change-guide.md).
+3. Plan with the checklist in the [change guide](change-guide.md). Place new code by [code structure](code-structure.md).
 4. Verify as the row says, and report what you could not verify.
 
 Paths in backticks start at the project root. Short module names such as `app.py` mean files in
@@ -21,6 +21,7 @@ Paths in backticks start at the project root. Short module names such as `app.py
 | [objectives](objectives.md) | Purpose, goals and targets, non-goals, does a change belong | Judging a new idea |
 | [overview](overview.md) | Components, command line, threads, life of a sample, history, demo, Docker | You are new, or change timing or wiring |
 | [modules](modules.md) | What each file owns, its names, platform and tests | Deciding where code goes |
+| [code structure](code-structure.md) | Layers, allowed imports, strategies, one job each, functions or classes, page layers, known deviations | Adding or moving code, or reviewing a code change |
 | [data sources](data-sources.md) | Windows APIs, sample shape, units, `null`, gotchas | Touching a value or a collector |
 | [protocol](protocol.md) | Routes, WebSocket messages, security checks, size limits | Touching server, messages or the page's connection |
 | [limits](limits.md) | Event engine, defaults, saved file, replay | Touching limits or events |
@@ -38,6 +39,7 @@ All "test_..." names are files in `tests/`. "Browser" means the [checklist](test
 
 | If you change | Read | Edit | Verify with |
 |---|---|---|---|
+| Where code goes: a new module, class, page section or swappable part | [code structure](code-structure.md), [modules](modules.md) | The module or page section; for a new module also `code-structure.md` and `tests/test_architecture.py` | test_architecture; the [review checklist](code-structure.md#review-checklist) |
 | A new or changed value in the sample | [data sources](data-sources.md), [change guide](change-guide.md) | `cpu.py`, `gpu.py` or `netmon.py`; `demo.py`; page; fakes | test_cpu_gpu, test_netmon, test_demo, test_server; browser |
 | A limit, default or event rule | [limits](limits.md), [change guide](change-guide.md) | `thresholds.py`, `app.py`, page, `tests/fixtures/approved_limits.json` | test_thresholds, test_server, test_demo; browser |
 | A lag-check rule or text | [diagnosis](diagnosis.md) | `diagnosis.py` (limit findings: `app.py`) | test_store_diagnosis, test_server, test_demo |

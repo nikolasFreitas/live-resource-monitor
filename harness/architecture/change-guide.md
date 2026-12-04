@@ -1,5 +1,7 @@
 # Change guide
 
+Where code goes, and how a code change is reviewed for structure: [code structure](code-structure.md).
+
 ## Planning checklist
 1. Find your row in the [change map](index.md#change-map). Read only those documents, then the code you will edit.
 2. Does it pass the [belongs test](objectives.md#how-to-judge-whether-a-change-belongs)?
