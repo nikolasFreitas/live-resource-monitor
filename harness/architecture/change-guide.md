@@ -12,6 +12,7 @@ Where code goes, and how a code change is reviewed for structure: [code structur
 7. Does an open page or an old limits file still work? Pages reconnect to a restarted server without reloading.
 8. Name the tests you will add or change, and what only a browser or real hardware can show.
 9. Name the documents to update in the same change.
+10. Plan one commit per ticket, as the [work plan](work-plan.md#how-to-pick-work) says (item 7).
 
 ## Recipe: add a metric end to end
 1. **Source.** `live_resource_monitor/cpu.py`, `gpu.py` or `netmon.py`: add the field to `sample()`, `None` on any
