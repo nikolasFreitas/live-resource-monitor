@@ -677,7 +677,6 @@ class HelloAndPageTest(unittest.TestCase):
         self.assertIn("DEMO DATA: not your PC", page)
         self.assertIn("BASE_TITLE + ' (demo)'", page)
         self.assertIn("setDemo(msg.demo === true);", page)
-        self.assertNotIn("innerHTML", page)
 
     def test_the_info_texts_no_longer_describe_one_computer(self):
         with open(PAGE, encoding="utf-8") as handle:

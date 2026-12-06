@@ -38,7 +38,8 @@ normally never.
   `LISTEN_ADDRESSES`.
 - Depends on: standard library only. Portable.
 - Tests: `tests/test_server.py` (`FrameCodecTest`, `HttpRoutesTest`, `VendorRoutesTest`, `HandshakeTest`,
-  `SessionTest`, `ClientQueueTest`, `ExtraTest`), `BindRuleTest` in `tests/test_demo.py`.
+  `SessionTest`, `ClientQueueTest`, `ExtraTest`), `BindRuleTest` in `tests/test_demo.py`,
+  `tests/test_policy.py` (imports; runs on all systems).
 - Change it when: routes, headers, frame rules, back-pressure or the listen address change. Read
   [constraints](constraints.md) C4 and C5 first.
 
@@ -71,7 +72,7 @@ normally never.
 - Public: `CpuCollector` (`info`, `sample`, `close`); pure `compute_load`, `effective_mhz`.
 - Depends on: `ctypes` (ntdll, PDH, kernel32), `winreg`. Windows-only at import.
 - Tests: `tests/test_cpu_gpu.py` (`ComputeLoadTests`, `EffectiveMhzTests`, `CpuCloseTests`, `LiveCpuTests`), all
-  skipped off Windows.
+  skipped off Windows. `tests/test_policy.py` (imports and environment reads) runs on all systems.
 - Change it when: a CPU or RAM value changes ([data sources](data-sources.md)).
 
 ## `live_resource_monitor/gpu.py`
@@ -81,7 +82,8 @@ normally never.
 - Depends on: `ctypes`. Imports without Windows; NVML is looked for at the Windows path, so it reads only there.
 - `sample()` returns `None` when NVML is unavailable.
 - Tests: `tests/test_cpu_gpu.py`. `DecodeThrottleTests`, `PlausiblePowerTests`, `SampleRoutingTests` and
-  `GpuBadLibraryTests` run everywhere; `LiveGpuTests` needs Windows and `nvml.dll`.
+  `GpuBadLibraryTests` run everywhere; `LiveGpuTests` needs Windows and `nvml.dll`. `tests/test_policy.py`
+  (imports and environment reads) runs on all systems.
 - Change it when: a GPU value changes.
 
 ## `live_resource_monitor/netmon.py`
@@ -91,7 +93,7 @@ normally never.
   `read_protocol_counters`, `counter_delta`. `validate_game_server` can still be imported from here.
 - Depends on: `addresses`, `ctypes` (iphlpapi, wlanapi). Windows-only at import.
 - Tests: `tests/test_netmon.py` (pure and mocked tests, plus `LiveNetmonTests`, which send pings). The whole
-  module is skipped off Windows.
+  module is skipped off Windows. `tests/test_policy.py` (imports and environment reads) runs on all systems.
 - Change it when: a network value, ping target or timing changes. Read [constraints](constraints.md) C6, C7.
 
 ## `live_resource_monitor/demo.py`
@@ -119,7 +121,8 @@ normally never.
 - Public: test hooks in `window.liveResourceMonitor`.
 - Depends on: the [protocol](protocol.md), and the bundled library for layout editing only. Runs in a browser,
   from any server operating system.
-- Tests: `HelloAndPageTest` checks some text in the file. In `tests/test_layout_script.py`, `LayoutRegistryTest`
+- Tests: `HelloAndPageTest` checks some text in the file. `tests/test_policy.py` (`PagePolicyTest`) scans it for C10
+  patterns and outside URLs. In `tests/test_layout_script.py`, `LayoutRegistryTest`
   compares the layout block lists with the markup, and `LayoutScriptTest` runs the layout part of the script in
   node (`tests/layout_script_check.js`). Nothing in `tests/` runs the rest: check its syntax and use a browser
   ([testing](testing.md)).
