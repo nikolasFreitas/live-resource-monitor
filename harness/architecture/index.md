@@ -54,6 +54,7 @@ All "test_..." names are files in `tests/`. "Browser" means the [checklist](test
 | The match-server finder | [modules](modules.md), [constraints](constraints.md) | `tools/find_game_server.py` | test_find_game_server; live capture stays unverified |
 | Demo mode | [overview](overview.md#demo-mode), [constraints](constraints.md) | `live_resource_monitor/demo.py`, `app.py`, page | test_demo; demo in a browser |
 | Docker | [overview](overview.md#docker-shape), [decisions](decisions.md), [testing](testing.md#container-tests) | `Dockerfile`, `.dockerignore`, `README.md` | Build, container tests, health check |
+| The publishing checks: the repo guard for personal and local-only text | [modules](modules.md), [constraints](constraints.md) (C14) | `devtools/repo_guard.py`; its hook entries in `.pre-commit-config.yaml` | `devtools/test_repo_guard.py`; a hook run |
 | Choosing or starting a ticket | [work plan](work-plan.md), [issue status](issue-status.md) | The issue's GitHub status | The status reads back as set |
 
 ## Rules that must never break

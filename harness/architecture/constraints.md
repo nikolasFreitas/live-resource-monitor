@@ -1,8 +1,8 @@
 # Rules that must never break
 
 If a change needs to loosen a rule, stop and get the owner's explicit decision first.
-Reasons in longer form: [decisions](decisions.md). Test classes live in `tests/`. "No test" means only review
-protects the rule.
+Reasons in longer form: [decisions](decisions.md). Test classes live in `tests/` and `devtools/`. "No test" means
+only review protects the rule.
 
 ## C1. Standard library only, nothing from the internet
 - Rule: Python imports the standard library only. The monitor needs no `pip install`; developer tools, CI and tests
@@ -14,10 +14,14 @@ protects the rule.
   ([D20](decisions.md#d20-bundle-the-layout-library-no-cdn)).
 - Enforced: `_CSP` in `live_resource_monitor/server.py` (`default-src 'none'`; scripts and styles only `'self'`
   or inline); the two fixed routes in `_VENDOR_FILES`; `.gitattributes` marks the vendor folder `-text`, so Git
-  never rewrites those bytes. Imports: review.
+  never rewrites those bytes. Imports of `cpu.py`, `gpu.py`, `netmon.py` and `server.py`: `ImportPolicyTest`;
+  the other modules wait for #57. `devtools/repo_guard.py` fails a top-level `project` key (table or inline value)
+  in `pyproject.toml` at push and in its CI mode (`--ci`), so the monitor needs no install step.
 - Test: `VendorFilesTest` (SHA-256 of the three files, no other file in the folder),
   `VendorRoutesTest.test_the_csp_allows_only_the_own_scripts_and_styles`,
-  `HttpRoutesTest.test_page_is_served_with_security_headers`. No test for imports or for addresses in the page.
+  `HttpRoutesTest.test_page_is_served_with_security_headers`, `ImportPolicyTest`,
+  `PagePolicyTest.test_the_page_has_no_outside_url` (addresses in the page), and `ProjectTableTests` in
+  `devtools/test_repo_guard.py` (the `pyproject.toml` check).
 
 ## C2. No admin rights, never elevate
 - Rule: the monitor runs as a normal user and never tries to elevate. Only the optional
@@ -100,9 +104,10 @@ protects the rule.
   `document.write`, `eval` or `new Function`. Give the layout library no HTML: no `content`, no `renderCB`, no
   call to its `save()`.
 - Why: device names and messages come from outside the page, and the CSP allows inline script.
-- Enforced: the code in `live_resource_monitor/static/index.html`.
-- Test: `HelloAndPageTest.test_the_page_has_the_badge_text_and_the_title_suffix` checks only that `innerHTML`
-  is absent from the page file. For the rest, including the library calls, search the file.
+- Enforced: the code in `live_resource_monitor/static/index.html`. `PagePolicyTest` checks the page and the other
+  text files under `static/`, outside `static/vendor/`.
+- Test: `PagePolicyTest` (`test_the_page_has_no_c10_pattern`, `test_the_page_has_no_outside_url`,
+  `test_the_page_check_flags_each_pattern`). The `content` option given to the library is not checked.
 
 ## C11. Nothing slow blocks the event loop
 - Rule: calls that can stall (GPU driver, pings) stay off the loop; long work is sliced or chunked; a slow client
@@ -132,6 +137,15 @@ protects the rule.
 - Rule: no personal or account names, local absolute paths, one machine's hardware or real network addresses in
   code, tests, documents or page texts. Generic example addresses are fine.
 - Why: the repository is public, and texts must be true on any PC.
-- Enforced: review.
-- Test: only `HelloAndPageTest.test_the_info_texts_no_longer_describe_one_computer`, which keeps eight old
-  one-PC phrases out of the page.
+- Enforced: the repository guard `devtools/repo_guard.py`, and review. The guard runs as the pre-commit hook
+  `repo-guard` (commit: staged files), as `repo-guard-push` (push: the files and messages of the outgoing commits)
+  and with `--ci`, the mode for CI (tree of HEAD, reduced rules; the CI job comes with #8). It checks: an optional
+  list of personal patterns in `.lrm-denylist.txt` in the home folder, outside the repository (local only; without
+  it that check is off and a warning prints); local user-folder paths; the local account and PC name (local only);
+  tracked files that the ignore rules match; and, for outgoing commits (push, `--range`, `--all-history`), that
+  their identities are GitHub no-reply addresses. Findings never print the matched text. Review covers the rest,
+  such as hardware and network addresses.
+- Test: `HelloAndPageTest.test_the_info_texts_no_longer_describe_one_computer`, which keeps eight old one-PC
+  phrases out of the page; and in `devtools/test_repo_guard.py` `RuleTests` (the rules on plain values),
+  `ListFileTests`, `StagedCliTests` and `HistoryCliTests` (the command line on temporary repositories; output never
+  shows the matched text), `TrackedIgnoredFileTests` and `OutgoingIdentityTests`.

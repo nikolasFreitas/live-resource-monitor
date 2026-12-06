@@ -8,6 +8,7 @@ using.
 python -m pytest tests
 python -m pytest tests/test_thresholds.py -v
 python -m pytest tests --cov=live_resource_monitor --cov-branch --cov-report=term-missing
+python -m pytest devtools -p no:cacheprovider -q   # repository guard tests; the unit-tests hook does not run them
 ```
 Where a ticket shows a `python -m unittest` command, run the pytest equivalent (`python -m pytest <folder or file>`,
 `-k <name>` for one class), because the unittest command misses plain pytest functions.
@@ -17,7 +18,9 @@ nothing should be skipped.
 ```powershell
 .venv\Scripts\pre-commit run --all-files --hook-stage pre-push
 ```
-The pre-push stage runs ruff, mypy (hook `mypy`) and the unit suite (hook `unit-tests`). mypy is not part of the unit tests: it runs at pre-push, and CI's checks job will run it too once CI is set up.
+The pre-push stage runs ruff, mypy (hook `mypy`), the repository guard (hook `repo-guard-push`) and the unit suite
+(hook `unit-tests`). mypy is not part of the unit tests: it runs at pre-push, and CI's checks job will run it too once
+CI is set up.
 
 | Module | Covers | What it touches for real | Off Windows |
 |---|---|---|---|
@@ -31,6 +34,7 @@ The pre-push stage runs ruff, mypy (hook `mypy`) and the unit suite (hook `unit-
 | `tests/test_cpu_gpu.py` | CPU and GPU maths and readers | Live CPU reads; live GPU reads if `nvml.dll` exists | CPU classes and `LiveGpuTests` skipped; pure GPU logic runs |
 | `tests/test_find_game_server.py` | Finder logic | Process list, an own UDP socket, local address lookup, runs the script without capture | `LiveWin32Tests`, `CaptureTests` and the not-elevated test skipped |
 | `tests/test_architecture.py` | Each module has a layer; imports follow [code structure](code-structure.md) | Reads source files | All runs |
+| `tests/test_policy.py` | Imports, environment reads, page rules (C1, C10) | Reads source and page files | All runs |
 
 - A test that needs Windows is skipped elsewhere with a reason that starts `needs Windows:`. The reason for
   `LayoutScriptTest` is `needs node`. Do not skip or loosen a test because it fails.

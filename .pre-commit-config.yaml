@@ -17,6 +17,20 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-push]
+      - id: repo-guard
+        name: repo guard (staged)
+        entry: python devtools/repo_guard.py --staged
+        language: python
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+      - id: repo-guard-push
+        name: repo guard (push)
+        entry: python devtools/repo_guard.py --push
+        language: python
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
       - id: unit-tests
         name: unit tests
         entry: python -m pytest tests

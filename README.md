@@ -75,9 +75,12 @@ not needed. From the project root, in PowerShell:
     .venv\Scripts\python -m pip install -r requirements-dev.txt
     .venv\Scripts\pre-commit install --hook-type pre-commit --hook-type pre-push
 
-Every commit runs ruff and a gitleaks secret check, and every push also runs ruff, mypy and the unit tests. The first use of
-each hook downloads its environment, so it needs the internet. A fresh clone needs the install commands again. Before a
-push, you can run the pre-push checks, ruff, mypy and the unit tests:
+Every commit runs ruff, the repository guard and a gitleaks secret check, and every push also runs ruff, mypy, the
+repository guard and the unit tests. The first use of each hook downloads its environment, so it needs the internet. A
+fresh clone needs the install commands again. The repository guard also reads an optional file `.lrm-denylist.txt` in
+your home folder, one regular expression per line for personal names; without it that check is off and a warning prints.
+A push is refused when an outgoing commit's author or committer e-mail is not a GitHub no-reply address. Before a push,
+you can run the pre-push checks, ruff, mypy, the repository guard and the unit tests:
 
     .venv\Scripts\pre-commit run --all-files --hook-stage pre-push
 

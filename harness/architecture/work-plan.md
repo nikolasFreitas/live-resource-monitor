@@ -16,6 +16,8 @@ ticket is a GitHub issue, named here by its number. What each status means, and 
 5. A ticket that waits for an owner decision (label `owner-gate`) does not start until the owner has answered.
 6. If the plan and an issue's Relationships differ, Relationships are right: fix this file in the same change.
    Group numbers are labels. Do not renumber a group that has started.
+7. Commit each ticket on its own: one commit per ticket, made when its checks pass. A pull request may hold several
+   tickets. Plan the work that way. A change that is not a ticket gets its own commit.
 
 ## Main path
 

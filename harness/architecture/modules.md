@@ -38,7 +38,8 @@ normally never.
   `LISTEN_ADDRESSES`.
 - Depends on: standard library only. Portable.
 - Tests: `tests/test_server.py` (`FrameCodecTest`, `HttpRoutesTest`, `VendorRoutesTest`, `HandshakeTest`,
-  `SessionTest`, `ClientQueueTest`, `ExtraTest`), `BindRuleTest` in `tests/test_demo.py`.
+  `SessionTest`, `ClientQueueTest`, `ExtraTest`), `BindRuleTest` in `tests/test_demo.py`,
+  `tests/test_policy.py` (imports; runs on all systems).
 - Change it when: routes, headers, frame rules, back-pressure or the listen address change. Read
   [constraints](constraints.md) C4 and C5 first.
 
@@ -71,7 +72,7 @@ normally never.
 - Public: `CpuCollector` (`info`, `sample`, `close`); pure `compute_load`, `effective_mhz`.
 - Depends on: `ctypes` (ntdll, PDH, kernel32), `winreg`. Windows-only at import.
 - Tests: `tests/test_cpu_gpu.py` (`ComputeLoadTests`, `EffectiveMhzTests`, `CpuCloseTests`, `LiveCpuTests`), all
-  skipped off Windows.
+  skipped off Windows. `tests/test_policy.py` (imports and environment reads) runs on all systems.
 - Change it when: a CPU or RAM value changes ([data sources](data-sources.md)).
 
 ## `live_resource_monitor/gpu.py`
@@ -81,7 +82,8 @@ normally never.
 - Depends on: `ctypes`. Imports without Windows; NVML is looked for at the Windows path, so it reads only there.
 - `sample()` returns `None` when NVML is unavailable.
 - Tests: `tests/test_cpu_gpu.py`. `DecodeThrottleTests`, `PlausiblePowerTests`, `SampleRoutingTests` and
-  `GpuBadLibraryTests` run everywhere; `LiveGpuTests` needs Windows and `nvml.dll`.
+  `GpuBadLibraryTests` run everywhere; `LiveGpuTests` needs Windows and `nvml.dll`. `tests/test_policy.py`
+  (imports and environment reads) runs on all systems.
 - Change it when: a GPU value changes.
 
 ## `live_resource_monitor/netmon.py`
@@ -91,7 +93,7 @@ normally never.
   `read_protocol_counters`, `counter_delta`. `validate_game_server` can still be imported from here.
 - Depends on: `addresses`, `ctypes` (iphlpapi, wlanapi). Windows-only at import.
 - Tests: `tests/test_netmon.py` (pure and mocked tests, plus `LiveNetmonTests`, which send pings). The whole
-  module is skipped off Windows.
+  module is skipped off Windows. `tests/test_policy.py` (imports and environment reads) runs on all systems.
 - Change it when: a network value, ping target or timing changes. Read [constraints](constraints.md) C6, C7.
 
 ## `live_resource_monitor/demo.py`
@@ -119,7 +121,8 @@ normally never.
 - Public: test hooks in `window.liveResourceMonitor`.
 - Depends on: the [protocol](protocol.md), and the bundled library for layout editing only. Runs in a browser,
   from any server operating system.
-- Tests: `HelloAndPageTest` checks some text in the file. In `tests/test_layout_script.py`, `LayoutRegistryTest`
+- Tests: `HelloAndPageTest` checks some text in the file. `tests/test_policy.py` (`PagePolicyTest`) scans it for C10
+  patterns and outside URLs. In `tests/test_layout_script.py`, `LayoutRegistryTest`
   compares the layout block lists with the markup, and `LayoutScriptTest` runs the layout part of the script in
   node (`tests/layout_script_check.js`). Nothing in `tests/` runs the rest: check its syntax and use a browser
   ([testing](testing.md)).
@@ -145,3 +148,73 @@ normally never.
 - Tests: `tests/test_find_game_server.py`. Off Windows `LiveWin32Tests`, `CaptureTests` and the not-elevated test
   are skipped; the rest runs. Live capture is unverified.
 - Change it when: detection or its output changes. Keep [constraints](constraints.md) C2 and C3.
+
+## `devtools/repo_guard.py`
+- Responsibility: keeps personal, PC-specific and local-only text out of commits and pushes
+  ([constraints](constraints.md) C14). A developer check: the monitor never runs it, and the image does not get
+  `devtools/` (`.dockerignore`).
+- Public: `main`; the rules (`judge_denylist`, `line_rules`, `name_rules`, `judge_file`, `blob_findings`,
+  `added_lines`, `judge_project_table`, `judge_identity`); the choices (`choose_mode`, `choose_range`); `run_mode`;
+  `read_denylist`; `report`; `make_git_runner`.
+- Depends on: standard library and `git`. Portable: runs on Windows and Linux.
+- Hooks: `repo-guard` (pre-commit, `--staged`) and `repo-guard-push` (pre-push, `--push`), in
+  `.pre-commit-config.yaml` between `mypy` and `unit-tests`. Both: `pass_filenames: false`, `always_run: true`, no
+  dependencies. The CI job (issue #8) is to run it with `--ci` or `GITHUB_ACTIONS`.
+- Rules. A finding names the file (or short commit hash), the line and the rule. Output and notes never show matched
+  text, a list entry, an address, an account or PC name, or a file name matching rule 1 or 3: such a file shows only
+  `<path withheld, blob <12 hex>>` or `<short hash> <path withheld>`, and its name finding has no line.
+  1. Local list: `.lrm-denylist.txt` in the home folder (`Path.home()`: `USERPROFILE` on Windows, `HOME` elsewhere).
+     One regular expression per line, matched case-insensitively, so a plain word works. A `#` starts a comment
+     anywhere on a line, so a pattern cannot contain `#`. Blank lines are ignored. A line that does not compile is a
+     finding. A list that cannot be read, or is not UTF-8, is a finding on line 1. The repository never writes the
+     list, and the list lies outside the repository. The root `.gitignore` is exempt from rule 1, name and content.
+     No list: the warning `no .lrm-denylist.txt in the home folder: the owner-specific checks are off` goes to stderr.
+     It alone does not fail; rules 2 to 4 still run. CI reads the list too, if it exists (CI never has it).
+  2. Absolute user-folder path: `[A-Za-z]:[\\/]+Users[\\/]`, matched case-insensitively, so the backslash, escaped and
+     forward-slash forms are found, and so are lower-case folder names. `C:\Windows` does not match.
+  3. Account and PC name: the values of `USERNAME` and `COMPUTERNAME` read at run time, as whole words,
+     case-insensitively, with regex characters escaped. Local runs only. An unset or empty value skips that name.
+  4. Repository address: every `github\.com/[A-Za-z0-9-]+/live-resource-monitor` not followed by a letter, digit, `_`
+     or `-` is removed before rules 1 and 3 run; `.git` and `/` still match, `-mirror` does not. Rule 2 reads the text.
+  5. Messages: rules 1 to 4 apply to commit messages in local `--push`, `--range` and `--all-history` runs. CI reads
+     no message.
+  Binary blobs (a NUL byte in the first 8000 bytes) have no lines read; their name is still judged. Deleted staged
+  files and submodule entries have no blob to read, so they are skipped.
+- Git-state checks, one finding per line:
+  | Check | Modes | Finding |
+  |---|---|---|
+  | tracked ignored files, `ls-files -ci` | staged, push, CI | `<path>: tracked file matches the ignore rules` |
+  | project table, `pyproject.toml` of HEAD or the push tip | push, CI | top-level `project`, or a parse error |
+  | outgoing identity, author and committer e-mail | push, `--range`, `--all-history` | `<hash>: identity: <field>` |
+- Modes. `--staged`: the blobs of `git diff --cached` (the index, never the working tree); rules 1 to 4, and the
+  tracked-file check on the index.
+  `--push`: every blob of the tree of the pushed commit, and the messages of the outgoing commits. Refs: `--from-ref`
+  and `--to-ref` win over `PRE_COMMIT_FROM_REF` and `PRE_COMMIT_TO_REF`, and both must exist to be used. Otherwise the
+  first of `@{upstream}..HEAD`, `origin/main..HEAD`, then every commit reachable from HEAD. A missing ref is not an
+  error and never selects CI. `--range A..B`: the added lines and message of each commit `git rev-list A..B` lists;
+  a root commit is compared with the empty tree `4b825dc642cb6eb9a060e54bf8d69288fbee4904`. `--all-history`: the same
+  for `git rev-list --all`. CI (`--ci`, or `GITHUB_ACTIONS` set and not empty): the tree of HEAD, rules 1, 2 and 4 only.
+  CI wins over one mode flag; outside CI exactly one is needed. Two mode flags are a usage error in every case.
+- Exit codes: 0 nothing found; 1 at least one finding; 2 a usage error, git cannot be started or fails, or an
+  unexpected error (one line, no traceback; the message says nothing was checked). Findings go to stdout as
+  `<file>:<line>: <rule>`; a file-name finding as `<label>: <rule>`; an added line of a commit as
+  `<short hash> <file>:<line>: <rule>`; a message as `<short hash>:<line>: <rule>`. Notes go to stderr: the warning,
+  a line with the mode, the file and commit counts, and the scanned scope (short hashes for refs and commits; the fixed
+  names `@{upstream}..HEAD`, `origin/main..HEAD` or `all commits` for a fallback; `every commit of every ref`).
+  Printable text (non-ASCII included) prints as written; anything else is backslash-escaped, so one finding stays one
+  line.
+- Change it when: a rule, mode, ref rule, output line or exit code changes. Keep [constraints](constraints.md) C14 and
+  [code structure](code-structure.md) in step.
+
+## `devtools/test_repo_guard.py`
+- Responsibility: tests of `devtools/repo_guard.py`: each rule on plain values, mode and ref choices with a fake git,
+  the command line on temporary repositories, and the hook, mypy and standard-library checks.
+- Tests: `RuleTests`, `ListFileTests`, `ModeAndRefTests`, `ModeWithFakeGitTests`, `StagedCliTests`,
+  `HistoryCliTests`, `UsageAndFailureCliTests`, `InternalErrorTests`, `TrackedIgnoredFileTests`, `ProjectTableTests`,
+  `OutgoingIdentityTests`, `GitMissingTests`, `ConfigTests`.
+- Depends on: `devtools/repo_guard.py` and `git`. Each git test has its own repository and a temporary home folder with
+  placeholder names and identity. No test reads the owner's list or changes the real repository. A user-folder path is
+  built at run time, so the file holds none.
+- Run: `python -m unittest discover -s devtools -v` (pytest works too). The pre-push `unit-tests` hook runs `tests/`
+  only, so run these by hand.
+- Change it when: `repo_guard.py` changes. Every new rule or mode gets a test here.
