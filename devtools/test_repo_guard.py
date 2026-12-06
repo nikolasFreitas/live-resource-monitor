@@ -27,6 +27,7 @@ SCRIPT = DEVTOOLS / "repo_guard.py"
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 BLOB = "ab" * 20
 PLACEHOLDER_MAIL = "example@users.noreply.github.com"
+OTHER_MAIL = "person@example.com"
 DROPPED = {"GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GITHUB_ACTIONS"}
 GitFake = Callable[[Sequence[str]], bytes]
 
@@ -302,10 +303,15 @@ class RuleTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(guard.UsageError):
                 guard.split_range(bad)
 
-    def test_findings_print_as_ascii_and_hold_no_extra_text(self) -> None:
+    def test_findings_print_as_written_and_escape_what_is_not_printable(self) -> None:
         line = guard.format_finding(("café.txt", 2, guard.RULE_LIST))
-        self.assertEqual(line, "caf\\xe9.txt:2: rule 1: local list entry")
-        self.assertTrue(all(ord(char) < 128 for char in line))
+        self.assertEqual(line, "café.txt:2: rule 1: local list entry")
+        escape = guard.format_finding(("bad\x1b[31m.txt", 1, guard.RULE_LIST))
+        self.assertEqual(escape, "bad\\x1b[31m.txt:1: rule 1: local list entry")
+        broken = guard.format_finding(("two\nlines.txt", 1, guard.RULE_LIST))
+        self.assertEqual(broken, "two\\nlines.txt:1: rule 1: local list entry")
+        self.assertNotIn("\n", broken)
+        self.assertEqual(guard.as_printed("\udcff"), "\\udcff")
 
     def test_a_file_name_finding_has_no_line_number(self) -> None:
         withheld = "<path withheld, blob " + BLOB[:12] + ">"
@@ -401,7 +407,7 @@ class ModeWithFakeGitTests(TempHomeCase):
     def test_staged_mode_never_reads_refs(self) -> None:
         run, calls = fake_git(set())
         guard.run_mode("staged", parse(["--staged"]), env={}, home=self.home, run_git=run)
-        self.assertEqual([call[0] for call in calls], ["diff"])
+        self.assertEqual({call[0] for call in calls}, {"diff", "ls-files"})
 
     def test_push_without_refs_uses_the_fallbacks_in_order(self) -> None:
         cases = [
@@ -460,6 +466,27 @@ class RepoCase(TempHomeCase):
         self.git("commit", "--allow-empty", "-F", "-", stdin=message.encode("utf-8"))
         return self.git("rev-parse", "HEAD")
 
+    def commit_as(self, author: str, committer: str, message: str, files: Mapping[str, bytes] | None = None) -> str:
+        """Like commit, with the author and committer e-mail set through the GIT_* variables of this one git call."""
+        for name, data in (files or {}).items():
+            self.stage(name, data)
+        env = dict(
+            self.env,
+            GIT_AUTHOR_NAME="example",
+            GIT_AUTHOR_EMAIL=author,
+            GIT_COMMITTER_NAME="example",
+            GIT_COMMITTER_EMAIL=committer,
+        )
+        subprocess.run(
+            ["git", "commit", "--allow-empty", "-F", "-"],
+            cwd=self.repo,
+            env=env,
+            input=message.encode("utf-8"),
+            capture_output=True,
+            check=True,
+        )
+        return self.git("rev-parse", "HEAD")
+
     def write_list(self, text: str) -> None:
         (self.home / guard.LIST_NAME).write_bytes(text.encode("utf-8"))
 
@@ -468,14 +495,15 @@ class RepoCase(TempHomeCase):
         *args: str,
         env: Mapping[str, str] | None = None,
         drop: Sequence[str] = (),
+        cwd: Path | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        run_env = dict(self.env)
+        run_env = dict(self.env, PYTHONIOENCODING="utf-8")
         for key in drop:
             run_env.pop(key, None)
         run_env.update(env or {})
         return subprocess.run(
             [sys.executable, str(SCRIPT), *args],
-            cwd=self.repo,
+            cwd=cwd or self.repo,
             env=run_env,
             capture_output=True,
             text=True,
@@ -908,6 +936,268 @@ class ConfigTests(unittest.TestCase):
     def test_mypy_checks_devtools(self) -> None:
         data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertIn("devtools", data["tool"]["mypy"]["files"])
+
+
+class TrackedIgnoredFileTests(RepoCase):
+    def force_stage(self, name: str, data: bytes) -> None:
+        self.write(name, data)
+        self.git("add", "-f", "--", name)
+
+    def ignore_logs(self) -> None:
+        self.write(".gitignore", b"*.log\n")
+
+    def test_tracked_ignored_file_fails_in_staged_mode(self) -> None:
+        self.ignore_logs()
+        self.force_stage("debug.log", b"x\n")
+        result = self.guard("--staged")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("debug.log: tracked file matches the ignore rules", result.stdout)
+
+    def test_tracked_ignored_file_fails_in_push_mode(self) -> None:
+        self.commit("first", {".gitignore": b"*.log\n"})
+        self.force_stage("debug.log", b"x\n")
+        self.git("commit", "-q", "-m", "second")
+        result = self.guard("--push")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("debug.log: tracked file matches the ignore rules", result.stdout)
+
+    def test_tracked_ignored_file_fails_in_ci_mode(self) -> None:
+        self.commit("first", {".gitignore": b"*.log\n"})
+        self.force_stage("debug.log", b"x\n")
+        self.git("commit", "-q", "-m", "second")
+        result = self.guard("--ci")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("debug.log: tracked file matches the ignore rules", result.stdout)
+
+    def test_a_tracked_ignored_file_at_the_root_fails_from_a_subfolder(self) -> None:
+        self.commit("first", {".gitignore": b"*.log\n"})
+        self.force_stage("debug.log", b"x\n")
+        self.git("commit", "-q", "-m", "second")
+        (self.repo / "sub").mkdir()
+        for argv in (["--staged"], ["--push"], ["--ci"]):
+            with self.subTest(argv=argv):
+                result = self.guard(*argv, cwd=self.repo / "sub")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("debug.log: tracked file matches the ignore rules", result.stdout)
+
+    def test_no_tracked_ignored_file_passes(self) -> None:
+        self.ignore_logs()
+        self.stage("notes.txt", b"clean\n")
+        result = self.guard("--staged")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+
+    def test_path_with_space_is_printed_unquoted(self) -> None:
+        self.ignore_logs()
+        self.force_stage("my notes.log", b"x\n")
+        result = self.guard("--staged")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("my notes.log: tracked file matches the ignore rules", result.stdout)
+        self.assertNotIn('"', result.stdout)
+
+    def test_non_ascii_path_is_printed_as_written(self) -> None:
+        self.ignore_logs()
+        self.force_stage("café.log", b"x\n")
+        result = self.guard("--staged")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("café.log: tracked file matches the ignore rules", result.stdout)
+        self.assertNotIn('"', result.stdout)
+        self.assertNotIn("\\xe9", result.stdout)
+
+    def test_non_ascii_finding_under_an_ascii_console_exits_1_without_traceback(self) -> None:
+        self.ignore_logs()
+        self.force_stage("café.log", b"x\n")
+        result = self.guard("--staged", env={"PYTHONIOENCODING": "ascii"})
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("caf\\xe9.log: tracked file matches the ignore rules", result.stdout)
+
+    def test_listed_word_in_a_tracked_path_is_withheld(self) -> None:
+        self.write_list("gizmo\n")
+        self.ignore_logs()
+        self.force_stage("gizmo.log", b"x\n")
+        result = self.guard("--staged")
+        self.assertEqual(result.returncode, 1)
+        line = r"<path withheld, blob [0-9a-f]{12}>: tracked file matches the ignore rules"
+        self.assertRegex(result.stdout, "(?m)^" + line + "$")
+        self.assertNotIn("gizmo", (result.stdout + result.stderr).lower())
+
+
+class ProjectTableTests(RepoCase):
+    def test_project_table_fails(self) -> None:
+        self.commit("first", {"pyproject.toml": b'[project]\nname = "demo"\n'})
+        for argv in (["--push"], ["--ci"]):
+            with self.subTest(argv=argv):
+                result = self.guard(*argv)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("pyproject.toml: project table:", result.stdout)
+
+    def test_project_inline_value_fails(self) -> None:
+        self.commit("first", {"pyproject.toml": b'project = { name = "demo" }\n'})
+        for argv in (["--push"], ["--ci"]):
+            with self.subTest(argv=argv):
+                result = self.guard(*argv)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("pyproject.toml: project table:", result.stdout)
+
+    def test_tool_tables_pass(self) -> None:
+        text = b'[tool.ruff]\nline-length = 120\n\n[tool.mypy]\nstrict = true\n\n[tool.project]\nkind = "demo"\n'
+        self.commit("first", {"pyproject.toml": text})
+        for argv in (["--push"], ["--ci"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.guard(*argv).returncode, 0)
+
+    def test_unparseable_file_fails(self) -> None:
+        self.commit("first", {"pyproject.toml": b"[tool.ruff\n"})
+        for argv in (["--push"], ["--ci"]):
+            with self.subTest(argv=argv):
+                result = self.guard(*argv)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("pyproject.toml: project table: pyproject.toml does not parse as TOML", result.stdout)
+
+    def test_byte_order_mark_is_ignored(self) -> None:
+        self.commit("first", {"pyproject.toml": b"\xef\xbb\xbf[tool.ruff]\nline-length = 120\n"})
+        for argv in (["--push"], ["--ci"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.guard(*argv).returncode, 0)
+
+    def test_byte_order_mark_does_not_hide_the_project_table(self) -> None:
+        self.commit("first", {"pyproject.toml": b'\xef\xbb\xbf[project]\nname = "demo"\n'})
+        for argv in (["--push"], ["--ci"]):
+            with self.subTest(argv=argv):
+                result = self.guard(*argv)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(
+                    "pyproject.toml: project table: a top-level project table would make this a package to install",
+                    result.stdout,
+                )
+                self.assertNotIn("does not parse", result.stdout)
+
+    def test_missing_file_passes(self) -> None:
+        self.commit("first", {"notes.txt": b"clean\n"})
+        for argv in (["--push"], ["--ci"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.guard(*argv).returncode, 0)
+
+    def test_not_run_in_staged_mode(self) -> None:
+        self.stage("pyproject.toml", b'[project]\nname = "demo"\n')
+        result = self.guard("--staged")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+
+    def test_the_table_is_read_from_the_commit_not_the_working_tree(self) -> None:
+        self.commit("first", {"pyproject.toml": b'[tool.ruff]\nline-length = 120\n'})
+        self.write("pyproject.toml", b'[project]\nname = "demo"\n')
+        self.assertEqual(self.guard("--ci").returncode, 0)
+
+    def test_the_pure_rule_judges_plain_text(self) -> None:
+        self.assertEqual(guard.judge_project_table(None), [])
+        self.assertEqual(guard.judge_project_table('[project]\nname = "demo"\n'), [guard.RULE_PROJECT])
+        self.assertEqual(guard.judge_project_table('[tool.project]\nkind = "demo"\n'), [])
+        self.assertEqual(guard.judge_project_table("[tool.ruff\n"), [guard.RULE_TOML])
+
+
+class OutgoingIdentityTests(RepoCase):
+    def test_noreply_author_and_committer_pass(self) -> None:
+        self.commit_as(PLACEHOLDER_MAIL, PLACEHOLDER_MAIL, "first")
+        self.assertEqual(self.guard("--push").returncode, 0)
+
+    def test_noreply_committer_address_passes(self) -> None:
+        self.commit_as(PLACEHOLDER_MAIL, "noreply@github.com", "first")
+        self.assertEqual(self.guard("--push").returncode, 0)
+
+    def test_other_author_fails(self) -> None:
+        sha = self.commit_as(OTHER_MAIL, PLACEHOLDER_MAIL, "first")
+        result = self.guard("--push")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{sha[:12]}: identity: author is not a GitHub no-reply address", result.stdout)
+
+    def test_other_committer_fails(self) -> None:
+        sha = self.commit_as(PLACEHOLDER_MAIL, OTHER_MAIL, "first")
+        result = self.guard("--push")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{sha[:12]}: identity: committer is not a GitHub no-reply address", result.stdout)
+
+    def test_finding_prints_no_address(self) -> None:
+        sha = self.commit_as(OTHER_MAIL, OTHER_MAIL, "first")
+        result = self.guard("--push")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{sha[:12]}: identity: author", result.stdout)
+        self.assertIn(f"{sha[:12]}: identity: committer", result.stdout)
+        text = result.stdout + result.stderr
+        self.assertNotIn("person@", text)
+        self.assertNotIn("example.com", text)
+
+    def test_empty_range_passes(self) -> None:
+        self.commit_as(OTHER_MAIL, OTHER_MAIL, "first")
+        self.assertEqual(self.guard("--range", "HEAD..HEAD").returncode, 0)
+
+    def test_not_run_in_ci_mode(self) -> None:
+        self.commit_as(OTHER_MAIL, OTHER_MAIL, "first")
+        self.assertEqual(self.guard("--ci").returncode, 0)
+
+    def test_missing_refs_do_not_switch_off_identity_check(self) -> None:
+        sha = self.commit_as(OTHER_MAIL, PLACEHOLDER_MAIL, "first")
+        env = {"PRE_COMMIT_FROM_REF": "0" * 40, "PRE_COMMIT_TO_REF": "missing-ref"}
+        result = self.guard("--push", env=env)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{sha[:12]}: identity: author", result.stdout)
+
+    def test_old_commit_in_fallback_range_fails(self) -> None:
+        first = self.commit_as(OTHER_MAIL, PLACEHOLDER_MAIL, "first")
+        self.commit_as(PLACEHOLDER_MAIL, PLACEHOLDER_MAIL, "second")
+        result = self.guard("--push")
+        self.assertEqual(result.returncode, 1)
+        findings = [line for line in result.stdout.splitlines() if "identity:" in line]
+        self.assertEqual(findings, [f"{first[:12]}: identity: author is not a GitHub no-reply address"])
+
+    def test_range_and_all_history_check_identity(self) -> None:
+        first = self.commit("first", {"notes.txt": b"clean\n"})
+        self.commit_as(OTHER_MAIL, PLACEHOLDER_MAIL, "second", {"other.txt": b"clean\n"})
+        self.assertEqual(self.guard("--range", f"{first}..HEAD").returncode, 1)
+        self.assertEqual(self.guard("--all-history").returncode, 1)
+
+    def test_a_merge_with_another_committer_gives_one_finding(self) -> None:
+        self.commit_as(PLACEHOLDER_MAIL, PLACEHOLDER_MAIL, "first")
+        self.git("checkout", "-q", "-b", "feature")
+        self.commit_as(PLACEHOLDER_MAIL, PLACEHOLDER_MAIL, "feature", {"feature.txt": b"clean\n"})
+        self.git("checkout", "-q", "main")
+        self.commit_as(PLACEHOLDER_MAIL, PLACEHOLDER_MAIL, "main", {"main.txt": b"clean\n"})
+        env = dict(
+            self.env,
+            GIT_AUTHOR_NAME="example",
+            GIT_AUTHOR_EMAIL=PLACEHOLDER_MAIL,
+            GIT_COMMITTER_NAME="example",
+            GIT_COMMITTER_EMAIL=OTHER_MAIL,
+        )
+        subprocess.run(
+            ["git", "merge", "--no-ff", "-q", "-m", "merge", "feature"],
+            cwd=self.repo,
+            env=env,
+            capture_output=True,
+            check=True,
+        )
+        merge = self.git("rev-parse", "HEAD")
+        result = self.guard("--push")
+        self.assertEqual(result.returncode, 1)
+        findings = [line for line in result.stdout.splitlines() if "identity:" in line]
+        self.assertEqual(findings, [f"{merge[:12]}: identity: committer is not a GitHub no-reply address"])
+
+    def test_the_pure_rule_compares_in_lower_case(self) -> None:
+        self.assertEqual(guard.judge_identity("Example@Users.NoReply.GitHub.com", "NOREPLY@github.com"), [])
+        self.assertEqual(guard.judge_identity(OTHER_MAIL, "noreply@github.com.evil.example"), ["author", "committer"])
+
+
+class GitMissingTests(RepoCase):
+    def test_git_not_found_fails(self) -> None:
+        self.commit("first", {"notes.txt": b"clean\n"})
+        for argv in (["--staged"], ["--ci"], ["--push"]):
+            with self.subTest(argv=argv):
+                result = self.guard(*argv, env={"PATH": str(self.home)})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("could not be started", result.stderr)
+                self.assertNotRegex(result.stderr.lower(), r"\bpass|\bok\b")
 
 
 if __name__ == "__main__":

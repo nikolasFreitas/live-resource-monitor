@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
@@ -34,6 +35,16 @@ RULE_FILE_NAME = "rule 3: file name"
 USER_PATH = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]", re.IGNORECASE)  # Windows folder names are not case-sensitive
 REPO_ADDRESS = re.compile(r"github\.com/[A-Za-z0-9-]+/live-resource-monitor(?![A-Za-z0-9_-])")
 HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+RULE_TRACKED = "tracked file matches the ignore rules"
+PROJECT_FILE = "pyproject.toml"
+RULE_PROJECT = "project table: a top-level project table would make this a package to install"
+RULE_TOML = "project table: pyproject.toml does not parse as TOML"
+NOREPLY_SUFFIX = "@users.noreply.github.com"
+NOREPLY_COMMITTER = "noreply@github.com"
+RULE_IDENTITY = {
+    "author": "identity: author is not a GitHub no-reply address",
+    "committer": "identity: committer is not a GitHub no-reply address",
+}
 
 
 def judge_denylist(text: str) -> tuple[list[re.Pattern[str]], list[Finding]]:
@@ -108,6 +119,11 @@ def name_rules(
     return hits
 
 
+def path_hits(path: str, patterns: Sequence[re.Pattern[str]], names: Sequence[re.Pattern[str]]) -> list[str]:
+    """Rules 1 and 3 on a path that a check prints. The root .gitignore is exempt from rule 1, as everywhere else."""
+    return name_rules(path, None if path == GITIGNORE else patterns, names)
+
+
 def judge_file(
     path: str,
     numbered: Sequence[tuple[int, str]],
@@ -119,8 +135,8 @@ def judge_file(
     """Findings for one file: its name (rules 1 and 3), then its lines (rules 1 to 4). The root .gitignore is exempt
     from rule 1, in its name and its lines. When the name matches, every finding for the file uses the withheld label
     instead of the shown name, and the name finding has line 0."""
+    name_hits = path_hits(path, patterns, names)
     denylist = None if path == GITIGNORE else patterns
-    name_hits = name_rules(path, denylist, names)
     label = withheld if name_hits else shown
     found: list[Finding] = [(label, 0, rule) for rule in name_hits]
     found += [(label, number, rule) for number, text in numbered for rule in line_rules(text, denylist, names)]
@@ -171,6 +187,40 @@ def added_lines(diff: str) -> list[tuple[int, str]]:
             old_left = int(match.group(1)) if match.group(1) is not None else 1
             new_no = int(match.group(2))
             new_left = int(match.group(3)) if match.group(3) is not None else 1
+    return found
+
+
+def judge_project_table(text: str | None) -> list[str]:
+    """The rules that pyproject.toml breaks. None (no file) passes, because nothing can install from a missing file.
+    A top-level project key, table or inline value is a finding; [tool.project] is not, it sits under tool."""
+    if text is None:
+        return []
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return [RULE_TOML]
+    return [RULE_PROJECT] if "project" in data else []
+
+
+def judge_identity(author_email: str, committer_email: str) -> list[str]:
+    """The fields that are not GitHub no-reply addresses: 'author' and/or 'committer'. Compared in lower case."""
+    author = author_email.lower()
+    committer = committer_email.lower()
+    failing: list[str] = []
+    if not author.endswith(NOREPLY_SUFFIX):
+        failing.append("author")
+    if not (committer.endswith(NOREPLY_SUFFIX) or committer == NOREPLY_COMMITTER):
+        failing.append("committer")
+    return failing
+
+
+def judge_identities(rows: Sequence[tuple[str, str, str]]) -> list[Finding]:
+    """One finding per failing field of each (full hash, author email, committer email). Labelled with the short hash,
+    and the addresses themselves are never part of a finding."""
+    found: list[Finding] = []
+    for sha, author, committer in rows:
+        for field in judge_identity(author, committer):
+            found.append((sha[:12], 0, RULE_IDENTITY[field]))
     return found
 
 
@@ -462,6 +512,89 @@ def scan_commits(
     return found, count
 
 
+def index_blob(git: GitRunner, path: str) -> str:
+    """The blob id of one index entry. `ls-files -s` prints `<mode> <blob> <stage>`, a tab, then the path."""
+    fields = git(["ls-files", "-s", "-z", "--", ":(top,literal)" + path]).split(b"\t", 1)[0].split()
+    if len(fields) < 2:
+        raise GitError("git ls-files found no index entry")
+    return fields[1].decode("ascii")
+
+
+def scan_tracked(
+    git: GitRunner,
+    patterns: Sequence[re.Pattern[str]],
+    names: Sequence[re.Pattern[str]],
+) -> list[Finding]:
+    """Tracked files that the ignore rules match, across the whole repository, from any folder: paths come from the
+    root. A path that rule 1 or 3 would withhold shows its blob label."""
+    found: list[Finding] = []
+    for path in nul_items(git(["ls-files", "-z", "-ci", "--exclude-standard", "--full-name", "--", ":/"])):
+        if path_hits(path, patterns, names):
+            label = f"<path withheld, blob {index_blob(git, path)[:12]}>"
+        else:
+            label = path
+        found.append((label, 0, RULE_TRACKED))
+    return found
+
+
+def project_entry(git: GitRunner, rev: str) -> tuple[str, str] | None:
+    """(object type, object id) of pyproject.toml in the tree of rev, or None when that tree has no such file."""
+    for entry in git(["ls-tree", "-z", "--full-tree", rev, "--", PROJECT_FILE]).split(b"\0"):
+        meta, _, path = entry.partition(b"\t")
+        if path == PROJECT_FILE.encode("ascii"):
+            fields = meta.decode("ascii").split()
+            return fields[1], fields[2]
+    return None
+
+
+def scan_project_table(git: GitRunner, rev: str) -> list[Finding]:
+    """The project table in the tree of rev: HEAD in CI, the tip of a push. The working tree is never read."""
+    entry = project_entry(git, rev)
+    if entry is None:
+        return []
+    kind, blob = entry
+    if kind != "blob":
+        return [(PROJECT_FILE, 0, RULE_TOML)]
+    try:
+        text = git(["cat-file", "blob", blob]).decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return [(PROJECT_FILE, 0, RULE_TOML)]
+    return [(PROJECT_FILE, 0, rule) for rule in judge_project_table(text)]
+
+
+def scan_identities(git: GitRunner, rev_args: Sequence[str]) -> list[Finding]:
+    """The author and committer of each commit the arguments list, merges included. The addresses are read and judged
+    here, and never printed. An empty range gives no rows."""
+    text = git(["log", "-z", "--format=%H%x00%ae%x00%ce", *rev_args]).decode("utf-8", "surrogateescape")
+    fields = text.split("\0")
+    if fields[-1] == "":
+        fields.pop()
+    if len(fields) % 3:
+        raise GitError("git log output could not be read")
+    rows = [(fields[i], fields[i + 1], fields[i + 2]) for i in range(0, len(fields), 3)]
+    return judge_identities(rows)
+
+
+def scan_git_state(
+    git: GitRunner,
+    mode: str,
+    tree_rev: str,
+    identity_args: Sequence[str] | None,
+    patterns: Sequence[re.Pattern[str]],
+    names: Sequence[re.Pattern[str]],
+) -> list[Finding]:
+    """The three git-state checks, each in the modes its ticket names: tracked ignored files (staged, push, CI), the
+    project table (push, CI) and the outgoing identities (push, range, all-history). identity_args is None elsewhere."""
+    found: list[Finding] = []
+    if mode in ("staged", "push", "ci"):
+        found += scan_tracked(git, patterns, names)
+    if mode in ("push", "ci"):
+        found += scan_project_table(git, tree_rev)
+    if identity_args is not None:
+        found += scan_identities(git, identity_args)
+    return found
+
+
 def run_mode(
     mode: str,
     args: argparse.Namespace,
@@ -476,6 +609,8 @@ def run_mode(
     patterns, found, notes = read_denylist(folder)
     names = name_patterns(environ, ci=mode == "ci")
     files = commit_count = 0
+    tree_rev = "HEAD"
+    identity_args: list[str] | None = None
     if mode == "staged":
         scope = "the index"
         scanned, files = scan_staged(git, patterns, names)
@@ -490,17 +625,22 @@ def run_mode(
         else:
             span = fallback
         scope = f"tree of {short_commit(git, to_commit)}, listed {span}"
+        tree_rev = to_commit
+        identity_args = rev_args
         scanned, files = scan_tree(git, to_commit, patterns, names)
         more, commit_count = scan_commits(git, rev_args, patterns, names, with_diffs=False)
         scanned += more
     elif mode == "range":
         base, tip = split_range(args.range)
         scope = f"commits {short_commit(git, base)}..{short_commit(git, tip)}"
+        identity_args = [args.range]
         scanned, commit_count = scan_commits(git, [args.range], patterns, names, with_diffs=True)
     else:
         scope = "every commit of every ref"
+        identity_args = ["--all"]
         scanned, commit_count = scan_commits(git, ["--all"], patterns, names, with_diffs=True)
     found += scanned
+    found += scan_git_state(git, mode, tree_rev, identity_args, patterns, names)
     notes.append(f"{mode} mode: {files} files and {commit_count} commits checked ({scope})")
     return found, notes
 
@@ -509,19 +649,22 @@ def run_mode(
 # Output: the only place that prints. Findings go to stdout; notes, warnings and errors go to stderr.
 
 
-def _ascii(text: str) -> str:
-    return text.encode("ascii", "backslashreplace").decode("ascii")
+def as_printed(text: str) -> str:
+    """The text as written: printable characters, non-ASCII included, stay as they are. Anything else (control
+    characters, line breaks, escape sequences, undecodable bytes) becomes a backslash escape, so a finding stays one
+    line and no terminal control code gets through."""
+    return "".join(char if char.isprintable() else char.encode("unicode_escape").decode("ascii") for char in text)
 
 
 def format_finding(finding: Finding) -> str:
-    """`<label>:<line>: <rule>`, or `<label>: <rule>` for a file-name finding (line 0). ASCII only."""
+    """`<label>:<line>: <rule>`, or `<label>: <rule>` for a file-name finding (line 0), through as_printed."""
     label, line, rule = finding
-    return _ascii(f"{label}:{line}: {rule}" if line else f"{label}: {rule}")
+    return as_printed(f"{label}:{line}: {rule}" if line else f"{label}: {rule}")
 
 
 def say(message: str) -> None:
-    """A note, warning or error, on stderr."""
-    print(_ascii(f"repo guard: {message}"), file=sys.stderr)
+    """A note, warning or error, on stderr, through as_printed."""
+    print(as_printed(f"repo guard: {message}"), file=sys.stderr)
 
 
 def report(found: Sequence[Finding], notes: Sequence[str]) -> None:
@@ -573,6 +716,10 @@ def check(argv: Sequence[str] | None) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)  # absent on test doubles such as io.StringIO
+        if reconfigure is not None:
+            reconfigure(errors="backslashreplace")  # a console that cannot encode a character must not crash
     try:
         return check(argv)
     except Exception as problem:  # never a traceback: a traceback can show local paths

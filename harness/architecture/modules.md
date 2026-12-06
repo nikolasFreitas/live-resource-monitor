@@ -154,7 +154,8 @@ normally never.
   ([constraints](constraints.md) C14). A developer check: the monitor never runs it, and the image does not get
   `devtools/` (`.dockerignore`).
 - Public: `main`; the rules (`judge_denylist`, `line_rules`, `name_rules`, `judge_file`, `blob_findings`,
-  `added_lines`); the choices (`choose_mode`, `choose_range`); `run_mode`; `read_denylist`; `report`; `make_git_runner`.
+  `added_lines`, `judge_project_table`, `judge_identity`); the choices (`choose_mode`, `choose_range`); `run_mode`;
+  `read_denylist`; `report`; `make_git_runner`.
 - Depends on: standard library and `git`. Portable: runs on Windows and Linux.
 - Hooks: `repo-guard` (pre-commit, `--staged`) and `repo-guard-push` (pre-push, `--push`), in
   `.pre-commit-config.yaml` between `mypy` and `unit-tests`. Both: `pass_filenames: false`, `always_run: true`, no
@@ -178,9 +179,15 @@ normally never.
   5. Messages: rules 1 to 4 apply to commit messages in local `--push`, `--range` and `--all-history` runs. CI reads
      no message.
   Binary blobs (a NUL byte in the first 8000 bytes) have no lines read; their name is still judged. Deleted staged
-  files and submodule entries have no blob to read, so they are skipped. Later checks (the tracked-ignored files, the
-  `[project]` table and outgoing identity) are added as further numbered rules, each naming the modes that run it.
-- Modes. `--staged`: the blobs of `git diff --cached` (the index, never the working tree); rules 1 to 3.
+  files and submodule entries have no blob to read, so they are skipped.
+- Git-state checks, one finding per line:
+  | Check | Modes | Finding |
+  |---|---|---|
+  | tracked ignored files, `ls-files -ci` | staged, push, CI | `<path>: tracked file matches the ignore rules` |
+  | project table, `pyproject.toml` of HEAD or the push tip | push, CI | top-level `project`, or a parse error |
+  | outgoing identity, author and committer e-mail | push, `--range`, `--all-history` | `<hash>: identity: <field>` |
+- Modes. `--staged`: the blobs of `git diff --cached` (the index, never the working tree); rules 1 to 4, and the
+  tracked-file check on the index.
   `--push`: every blob of the tree of the pushed commit, and the messages of the outgoing commits. Refs: `--from-ref`
   and `--to-ref` win over `PRE_COMMIT_FROM_REF` and `PRE_COMMIT_TO_REF`, and both must exist to be used. Otherwise the
   first of `@{upstream}..HEAD`, `origin/main..HEAD`, then every commit reachable from HEAD. A missing ref is not an
@@ -192,7 +199,10 @@ normally never.
   unexpected error (one line, no traceback; the message says nothing was checked). Findings go to stdout as
   `<file>:<line>: <rule>`; a file-name finding as `<label>: <rule>`; an added line of a commit as
   `<short hash> <file>:<line>: <rule>`; a message as `<short hash>:<line>: <rule>`. Notes go to stderr: the warning,
-  a line with the mode, the file and commit counts, and the scanned range (refs as short hashes).
+  a line with the mode, the file and commit counts, and the scanned scope (short hashes for refs and commits; the fixed
+  names `@{upstream}..HEAD`, `origin/main..HEAD` or `all commits` for a fallback; `every commit of every ref`).
+  Printable text (non-ASCII included) prints as written; anything else is backslash-escaped, so one finding stays one
+  line.
 - Change it when: a rule, mode, ref rule, output line or exit code changes. Keep [constraints](constraints.md) C14 and
   [code structure](code-structure.md) in step.
 
@@ -200,7 +210,8 @@ normally never.
 - Responsibility: tests of `devtools/repo_guard.py`: each rule on plain values, mode and ref choices with a fake git,
   the command line on temporary repositories, and the hook, mypy and standard-library checks.
 - Tests: `RuleTests`, `ListFileTests`, `ModeAndRefTests`, `ModeWithFakeGitTests`, `StagedCliTests`,
-  `HistoryCliTests`, `UsageAndFailureCliTests`, `InternalErrorTests`, `ConfigTests`.
+  `HistoryCliTests`, `UsageAndFailureCliTests`, `InternalErrorTests`, `TrackedIgnoredFileTests`, `ProjectTableTests`,
+  `OutgoingIdentityTests`, `GitMissingTests`, `ConfigTests`.
 - Depends on: `devtools/repo_guard.py` and `git`. Each git test has its own repository and a temporary home folder with
   placeholder names and identity. No test reads the owner's list or changes the real repository. A user-folder path is
   built at run time, so the file holds none.
