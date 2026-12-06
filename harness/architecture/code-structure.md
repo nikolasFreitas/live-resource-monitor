@@ -27,6 +27,9 @@ File names are in `live_resource_monitor/`.
 `tools/find_game_server.py` is a separate program. It and the package do not import each other. Code in `tests/` may
 import anything.
 
+`devtools/` holds developer checks that never run in the monitor. They and the package do not import each other, and
+`tests/test_architecture.py` does not read them; A13 and A17 still apply.
+
 ## Layer rules
 - **A1.** Imports follow the table. So Application and Adapters do not import each other, only Entry imports an
   Entry module, and no adapter imports another adapter.
