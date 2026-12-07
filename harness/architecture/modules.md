@@ -159,7 +159,7 @@ normally never.
 - Depends on: standard library and `git`. Portable: runs on Windows and Linux.
 - Hooks: `repo-guard` (pre-commit, `--staged`) and `repo-guard-push` (pre-push, `--push`), in
   `.pre-commit-config.yaml` between `mypy` and `unit-tests`. Both: `pass_filenames: false`, `always_run: true`, no
-  dependencies. The CI job (issue #8) is to run it with `--ci` or `GITHUB_ACTIONS`.
+  dependencies. CI's `checks` job runs `repo-guard-push`, and `GITHUB_ACTIONS` puts the guard in CI mode.
 - Rules. A finding names the file (or short commit hash), the line and the rule. Output and notes never show matched
   text, a list entry, an address, an account or PC name, or a file name matching rule 1 or 3: such a file shows only
   `<path withheld, blob <12 hex>>` or `<short hash> <path withheld>`, and its name finding has no line.

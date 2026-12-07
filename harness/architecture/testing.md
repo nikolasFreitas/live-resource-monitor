@@ -19,8 +19,7 @@ nothing should be skipped.
 .venv\Scripts\pre-commit run --all-files --hook-stage pre-push
 ```
 The pre-push stage runs ruff, mypy (hook `mypy`), the repository guard (hook `repo-guard-push`) and the unit suite
-(hook `unit-tests`). mypy is not part of the unit tests: it runs at pre-push, and CI's checks job will run it too once
-CI is set up.
+(hook `unit-tests`). mypy is not part of the unit tests: it runs at pre-push, and CI's checks job runs it too.
 
 | Module | Covers | What it touches for real | Off Windows |
 |---|---|---|---|
