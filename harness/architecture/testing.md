@@ -13,7 +13,7 @@ python -m pytest devtools -p no:cacheprovider -q   # repository guard tests; the
 Where a ticket shows a `python -m unittest` command, run the pytest equivalent (`python -m pytest <folder or file>`,
 `-k <name>` for one class), because the unittest command misses plain pytest functions.
 Windows is the full run. On a Windows PC with `nvml.dll` and Node.js, from a terminal that is not elevated,
-nothing should be skipped.
+nothing should be skipped. On a GitHub-hosted Windows runner `test_router_answers_icmp` is also skipped (see below).
 
 ```powershell
 .venv\Scripts\pre-commit run --all-files --hook-stage pre-push
@@ -29,7 +29,7 @@ The pre-push stage runs ruff, mypy (hook `mypy`), the repository guard (hook `re
 | `tests/test_vendor.py` | The bundled library is unchanged | Reads the three files | All runs |
 | `tests/test_layout_script.py` | `LayoutRegistryTest`: block lists against the markup. `LayoutScriptTest`: [the layout script check](#the-layout-script-check) | The latter runs `node` | `LayoutRegistryTest` runs. **`LayoutScriptTest` needs Node.js: skipped without it**, on any system |
 | `tests/test_demo.py` | Demo data and pings, no-I/O and portable core, bind rules, `hello`, saved limits, `SIGTERM`, page text | Starts demo processes on free ports | One real-collector comparison is skipped (on Windows it reads collectors without pinging) |
-| `tests/test_netmon.py` | Ping statistics, collector logic | `LiveNetmonTests` reads counters and **pings** the default gateway, `1.1.1.1`, `8.8.8.8` and `192.0.2.1` | Whole module skipped |
+| `tests/test_netmon.py` | Ping statistics, collector logic | `LiveNetmonTests` reads counters and **pings** the default gateway, `127.0.0.1` (loopback), `1.1.1.1`, `8.8.8.8` and `192.0.2.1` | Whole module skipped |
 | `tests/test_cpu_gpu.py` | CPU and GPU maths and readers | Live CPU reads; live GPU reads if `nvml.dll` exists | CPU classes and `LiveGpuTests` skipped; pure GPU logic runs |
 | `tests/test_find_game_server.py` | Finder logic | Process list, an own UDP socket, local address lookup, runs the script without capture | `LiveWin32Tests`, `CaptureTests` and the not-elevated test skipped |
 | `tests/test_architecture.py` | Each module has a layer; imports follow [code structure](code-structure.md) | Reads source files | All runs |
@@ -39,9 +39,14 @@ The pre-push stage runs ruff, mypy (hook `mypy`), the repository guard (hook `re
   `LayoutScriptTest` is `needs node`. Do not skip or loosen a test because it fails.
 - `LiveGpuTests` is also skipped on Windows without `nvml.dll`; the not-elevated finder test in an elevated
   terminal.
+- `LiveNetmonTests.test_router_answers_icmp` is skipped when the environment variable `RUNNER_ENVIRONMENT` is
+  `github-hosted`, with a reason that starts `needs ICMP to the router:` and says GitHub-hosted runners block
+  ICMP. GitHub sets it on its own runners (`self-hosted` on others), so the test still runs on a PC and on
+  self-hosted runners. `test_loopback_answers_icmp` pings `127.0.0.1` through `IcmpEcho` and is never skipped
+  for this reason, so CI still runs the real ICMP code.
 - Several tests check timing (GPU stall and hang, replay stall under 50 ms, `net.sample()` under 20 ms, the
   `SIGTERM` stop under 2 s). On a busy PC, rerun on a quiet one before deciding that code broke.
-- Live network tests need a default route and a router that answers ping.
+- Live network tests need a default route and a router that answers ping, which GitHub-hosted runners do not allow.
 
 Syntax check of the page's own script (needs Node.js, a development aid only; no output means it parses):
 ```powershell

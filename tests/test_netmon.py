@@ -3,10 +3,12 @@
     python -m unittest discover -s tests -v
 
 The live tests use this PC's real route. They send ICMP echo only to the default gateway,
-1.1.1.1, 8.8.8.8 and 192.0.2.1 (a test-net address that is expected to read 100 % loss).
+1.1.1.1, 8.8.8.8 and 192.0.2.1 (a test-net address that is expected to read 100 % loss), and to
+127.0.0.1, which never leaves the PC.
 """
 
 import ipaddress
+import os
 import sys
 import time
 import unittest
@@ -374,6 +376,10 @@ class CollectorStateTests(FakeCollectorTestCase):
         collector.close()
 
 
+# GitHub sets RUNNER_ENVIRONMENT to github-hosted on its own runners and to self-hosted on others.
+GITHUB_HOSTED = os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+
+
 class LiveNetmonTests(unittest.TestCase):
     def test_find_route_returns_gateway_and_interface(self):
         route = netmon.find_route()
@@ -382,11 +388,21 @@ class LiveNetmonTests(unittest.TestCase):
         self.assertIsNotNone(route["gateway"])
         ipaddress.IPv4Address(route["gateway"])
 
+    @unittest.skipIf(GITHUB_HOSTED, "needs ICMP to the router: GitHub-hosted runners block ICMP, so no ping gets a reply")
     def test_router_answers_icmp(self):
         gateway = netmon.find_route()["gateway"]
         icmp = netmon.IcmpEcho()
         try:
             replies = [icmp.ping(gateway) for _ in range(3)]
+        finally:
+            icmp.close()
+            icmp.close()  # second close is a no-op
+        self.assertTrue(any(reply is not None for reply in replies), replies)
+
+    def test_loopback_answers_icmp(self):
+        icmp = netmon.IcmpEcho()
+        try:
+            replies = [icmp.ping("127.0.0.1") for _ in range(3)]
         finally:
             icmp.close()
             icmp.close()  # second close is a no-op
