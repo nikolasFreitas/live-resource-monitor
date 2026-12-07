@@ -138,13 +138,13 @@ only review protects the rule.
   code, tests, documents or page texts. Generic example addresses are fine.
 - Why: the repository is public, and texts must be true on any PC.
 - Enforced: the repository guard `devtools/repo_guard.py`, and review. The guard runs as the pre-commit hook
-  `repo-guard` (commit: staged files), as `repo-guard-push` (push: the files and messages of the outgoing commits)
-  and with `--ci`, the mode for CI (tree of HEAD, reduced rules; the CI job comes with #8). It checks: an optional
-  list of personal patterns in `.lrm-denylist.txt` in the home folder, outside the repository (local only; without
-  it that check is off and a warning prints); local user-folder paths; the local account and PC name (local only);
-  tracked files that the ignore rules match; and, for outgoing commits (push, `--range`, `--all-history`), that
-  their identities are GitHub no-reply addresses. Findings never print the matched text. Review covers the rest,
-  such as hardware and network addresses.
+  `repo-guard` (commit: staged files), as `repo-guard-push` (push: the files and messages of the outgoing commits) and
+  with `--ci`, the mode for CI (tree of HEAD, reduced rules; CI's `checks` job runs it through `repo-guard-push`, in
+  CI mode because `GITHUB_ACTIONS` is set). It checks: an optional list of personal patterns in `.lrm-denylist.txt` in
+  the home folder, outside the repository (local only; without it that check is off and a warning prints); local
+  user-folder paths; the local account and PC name (local only); tracked files that the ignore rules match; and, for
+  outgoing commits (push, `--range`, `--all-history`), that their identities are GitHub no-reply addresses. Findings
+  never print the matched text. Review covers the rest, such as hardware and network addresses.
 - Test: `HelloAndPageTest.test_the_info_texts_no_longer_describe_one_computer`, which keeps eight old one-PC
   phrases out of the page; and in `devtools/test_repo_guard.py` `RuleTests` (the rules on plain values),
   `ListFileTests`, `StagedCliTests` and `HistoryCliTests` (the command line on temporary repositories; output never
