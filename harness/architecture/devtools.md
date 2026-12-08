@@ -71,3 +71,63 @@ The developer checks in `devtools/`: what each owns, its names, hooks and tests.
 - Run: `python -m unittest discover -s devtools -v` (pytest works too). The pre-push `unit-tests` hook runs `tests/`
   only, so run these by hand.
 - Change it when: `repo_guard.py` changes. Every new rule or mode gets a test here.
+
+## `devtools/harness_check.py`
+- Responsibility: keeps the harness documents to the rules a script can read: line limits, internal ids, backticked
+  paths, links and anchors, and the assistant files ([keeping these documents true](index.md#keeping-these-documents-true)).
+  A developer check: the monitor never runs it.
+- Public: `main`; the rules `rule_a` to `rule_e` and `rule_map`; the helpers `split_lines`, `fence_mask`, `line_limit`,
+  `map_targets`, `document_set`, `path_tokens`, `link_targets`, `resolve_link`, `requested_paths`, `heading_slug`,
+  `heading_anchors`, `resolve_pattern`; `Tree`, the one class that reads the disk, which keeps folder listings and heading
+  anchors between calls; `check_root`, which reads the documents through `Tree` and gives the rules plain values.
+- Constants: `INDEX_LINE_LIMIT` 110 (`index.md`); `LONG_LINE_LIMIT` 220 for `LONG_DOCUMENTS` (`limits.md`,
+  `protocol.md`, `modules.md`, `data-sources.md`, `testing.md`); `DEFAULT_LINE_LIMIT` 160 for the other documents of
+  the set; `AGENTS_LINE_LIMIT` 15; `EXTENSIONS`, the file extensions rule C checks. The "Line limits" bullet at the end
+  of [index](index.md#keeping-these-documents-true) must name the same numbers; a test checks it.
+- Rules. The document set is `index.md`, each document its document map links to, then `AGENTS.md`, `CLAUDE.md` and
+  `README.md`. Rules A and B read every line. Rules C and D skip fenced code blocks, where a `#` line is no heading;
+  rule E skips a link inside a fence. Rules A to E are pure: they judge plain values and open no file. A finding names
+  the file, the line and the rule.
+  - A. Line limits in physical lines: a CRLF is one break, and a last line without a break counts. The finding sits
+    on the first line over the limit. A required document that is missing, and a document of the set that is not
+    UTF-8, is an A finding on line 1. `index.md` needs a document map link: without one, the finding on line 1 reads
+    `no document map links`. A leading byte-order mark is removed before reading.
+  - B. Internal ids: the ticket prefixes R, F, H, EG and GC followed by a digit, and the decision-log word in
+    capitals. Case-sensitive, and a prefix inside a longer word does not match.
+  - C. A backticked token with a slash, no space, colon or `<`, not at the start, and ending in a slash or a listed
+    extension, is a path from the project root. A slash at the end means a folder, otherwise a file; a `*` makes a
+    glob, which must match one. Names compare exactly.
+  - D. A link with a scheme is never fetched. Links are inline `](target)` links and reference definitions
+    `[label]: target` (up to three leading spaces); a link inside an inline code span is not one. Another link
+    resolves from the folder of its document, or from the root after a slash, with the exact case: a missing file, or
+    one differing only in case, is a finding. A `#anchor` must equal a heading slug of that file: lower case, every
+    character except letters, digits, spaces, hyphens and underscores removed, spaces to hyphens, repeats numbered
+    `-1`, `-2`. Not read: setext (underlined) headings. A protocol-relative `//host/x` link is taken as a root path.
+  - E. `AGENTS.md` has at most 15 lines, and links `assistant-setup.md` once that file exists; a link in a fence does
+    not count. `CLAUDE.md` has the line `@AGENTS.md`. A missing `AGENTS.md` or `CLAUDE.md` is an A finding, and a map
+    link to a missing file is a D finding.
+- Exit codes: 0 with no finding and no output; 1 with at least one finding, one line each, sorted by file, line and
+  rule; 2 for a usage error, as argparse gives it.
+- Depends on: standard library only. It reads the files under `--root` (default: the repository) and opens no socket
+  and starts no process. Windows and Linux give the same result, because names compare exactly.
+- Hooks: none. CI's `checks` job runs it as the step `Harness check`, after `Developer tool tests`; it is not in
+  `.pre-commit-config.yaml`.
+- Change it when: a rule, a limit, a document of the set, a listed extension or an exit code changes. Keep the
+  "Line limits" bullet of [index](index.md#keeping-these-documents-true) and [testing](testing.md#document-checks) in step.
+
+## `devtools/test_harness_check.py`
+- Responsibility: tests of `devtools/harness_check.py`: each rule on good and bad inputs, the document set and map, the
+  reader `Tree` on folder trees, the command line, the constants against the index bullet, the stdlib-only imports, and
+  the default root.
+- Tests: `LineLimitTests` (A), `SetTests` (the document set, missing and non-UTF-8 documents, map links), `MapTests`
+  (the document map), `InternalIdTests` (B), `BacktickedPathTests` (C), `LinkTests` (D: slugs, anchors, reference
+  definitions, code spans, no fetch), `TreeTests` (the reader and the byte-order mark), `AssistantFileTests` (E),
+  `EndToEndRuleTests` (one planted fault per rule, through `check_root`), `CommandLineTests`, `ConstantsTests`,
+  `StandardLibraryTests`, `RealRepositoryTests`.
+- Depends on: `devtools/harness_check.py`. Most rule tests pass plain values from a fake listing; `SetTests`,
+  `TreeTests`, `CommandLineTests` and `EndToEndRuleTests` use small folder trees in a temporary folder. `ConstantsTests`
+  reads `index.md`, `StandardLibraryTests` reads the script's source, and `RealRepositoryTests` reads no document. No
+  test runs the check on the project: CI's `Harness check` step does. No test uses the network: the link test makes
+  every socket and HTTP call fail.
+- Run: `python -m pytest devtools -v -rs`. CI's `Developer tool tests` step runs it; the unit-tests hook does not.
+- Change it when: `harness_check.py` changes. Every new rule, limit or document rule gets a test here.

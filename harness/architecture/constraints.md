@@ -105,7 +105,7 @@ only review protects the rule.
   call to its `save()`.
 - Why: device names and messages come from outside the page, and the CSP allows inline script.
 - Enforced: the code in `live_resource_monitor/static/index.html`. `PagePolicyTest` checks the page and the other
-  text files under `static/`, outside `static/vendor/`.
+  text files under `live_resource_monitor/static/`, outside `live_resource_monitor/static/vendor/`.
 - Test: `PagePolicyTest` (`test_the_page_has_no_c10_pattern`, `test_the_page_has_no_outside_url`,
   `test_the_page_check_flags_each_pattern`). The `content` option given to the library is not checked.
 

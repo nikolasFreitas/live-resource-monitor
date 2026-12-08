@@ -37,7 +37,7 @@ Paths in backticks start at the project root. Short module names such as `app.py
 | [work plan](work-plan.md) | Every ticket in groups, the order to do them in, how to pick work, the group graph | Choosing what to work on next |
 
 ## Change map
-All "test_..." names are files in `tests/`. "Browser" means the [checklist](testing.md#browser-checklist).
+All "test_..." names are files in `tests/` or `devtools/`. "Browser" means the [checklist](testing.md#browser-checklist).
 
 | If you change | Read | Edit | Verify with |
 |---|---|---|---|
@@ -57,6 +57,7 @@ All "test_..." names are files in `tests/`. "Browser" means the [checklist](test
 | Demo mode | [overview](overview.md#demo-mode), [constraints](constraints.md) | `live_resource_monitor/demo.py`, `app.py`, page | test_demo; demo in a browser |
 | Docker | [overview](overview.md#docker-shape), [decisions](decisions.md), [testing](testing.md#container-tests) | `Dockerfile`, `.dockerignore`, `README.md` | Build, container tests, health check |
 | The publishing checks: the repo guard for personal and local-only text | [developer tools](devtools.md), [constraints](constraints.md) (C14) | `devtools/repo_guard.py`; its hook entries in `.pre-commit-config.yaml` | `devtools/test_repo_guard.py`; a hook run |
+| A harness document: its lines, links, paths or ids | [keeping these documents true](#keeping-these-documents-true) | `devtools/harness_check.py` | `test_harness_check`; `python devtools/harness_check.py` |
 | Choosing or starting a ticket | [work plan](work-plan.md), [issue status](issue-status.md) | The issue's GitHub status | The status reads back as set |
 
 ## Rules that must never break
