@@ -21,6 +21,7 @@ Paths in backticks start at the project root. Short module names such as `app.py
 | [objectives](objectives.md) | Purpose, goals and targets, non-goals, does a change belong | Judging a new idea |
 | [overview](overview.md) | Components, command line, threads, life of a sample, history, demo, Docker | You are new, or change timing or wiring |
 | [modules](modules.md) | What each file owns, its names, platform and tests | Deciding where code goes |
+| [developer tools](devtools.md) | The developer checks in `devtools/`: what each owns, its hooks and tests | Changing a developer check |
 | [code structure](code-structure.md) | Layers, allowed imports, strategies, one job each, functions or classes, page layers, known deviations | Adding or moving code, or reviewing a code change |
 | [data sources](data-sources.md) | Windows APIs, sample shape, units, `null`, gotchas | Touching a value or a collector |
 | [protocol](protocol.md) | Routes, WebSocket messages, security checks, size limits | Touching server, messages or the page's connection |
@@ -55,7 +56,7 @@ All "test_..." names are files in `tests/`. "Browser" means the [checklist](test
 | The match-server finder | [modules](modules.md), [constraints](constraints.md) | `tools/find_game_server.py` | test_find_game_server; live capture stays unverified |
 | Demo mode | [overview](overview.md#demo-mode), [constraints](constraints.md) | `live_resource_monitor/demo.py`, `app.py`, page | test_demo; demo in a browser |
 | Docker | [overview](overview.md#docker-shape), [decisions](decisions.md), [testing](testing.md#container-tests) | `Dockerfile`, `.dockerignore`, `README.md` | Build, container tests, health check |
-| The publishing checks: the repo guard for personal and local-only text | [modules](modules.md), [constraints](constraints.md) (C14) | `devtools/repo_guard.py`; its hook entries in `.pre-commit-config.yaml` | `devtools/test_repo_guard.py`; a hook run |
+| The publishing checks: the repo guard for personal and local-only text | [developer tools](devtools.md), [constraints](constraints.md) (C14) | `devtools/repo_guard.py`; its hook entries in `.pre-commit-config.yaml` | `devtools/test_repo_guard.py`; a hook run |
 | Choosing or starting a ticket | [work plan](work-plan.md), [issue status](issue-status.md) | The issue's GitHub status | The status reads back as set |
 
 ## Rules that must never break

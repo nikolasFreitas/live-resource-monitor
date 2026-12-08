@@ -3,7 +3,7 @@
 Standard library only. It runs as the pre-commit hook (--staged), the pre-push hook (--push) and in CI (--ci).
 Findings name a file or commit, a line and a rule. A file whose name matches rule 1 or 3 shows only a withheld label.
 Output and notes never show matched text, a list entry, an address, an account or PC name, or such a file name.
-The rules are in modules.md.
+The rules are in devtools.md.
 """
 
 import argparse

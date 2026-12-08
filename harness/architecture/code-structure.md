@@ -66,8 +66,9 @@ import anything.
 | Clock | A `clock` callable | `time.monotonic`, test clocks | Constructor defaults: `TtlStore`, `PingWindow`, demo collectors |
 
 ## One job each
-- **A12.** A module has one job, named by the Responsibility line of its entry in [modules](modules.md). New code
-  fits that line. If the line would need another job, put the code in another module of the right layer.
+- **A12.** A module has one job, named by the Responsibility line of its entry in [modules](modules.md), or in
+  [developer tools](devtools.md) for `devtools/`. New code fits that line. If the line would need another job, put the
+  code in another module of the right layer.
 - **A13.** Keep deciding apart from doing. Logic that judges, calculates or converts is a function or class without
   I/O that a test calls with plain values, with no socket, thread, file or Windows.
 - **A14.** A rule or constant has one definition, and others import it where the layer table allows. What two
@@ -113,7 +114,8 @@ an object passed in does, or the page. Review covers those and every other rule.
 ## Review checklist
 1. A new module is in the layer table and the test's map (A1 to A3, A7).
 2. New rule logic can be tested with plain values (A13); on the page it sits in a marked pure part (A21).
-3. Each touched module still fits its Responsibility line, nothing got a second definition, and no deviation grew
+3. Each touched module still fits its Responsibility line (in [modules](modules.md), or
+   in [developer tools](devtools.md) for `devtools/`), nothing got a second definition, and no deviation grew
    (A12, A14, A15).
 4. Anything that now varies is received, not chosen inside, and nothing was added on speculation (A8 to A11).
 5. A new class keeps state or owns a resource, with no new inheritance; shared shapes stay plain data (A16 to A18).
