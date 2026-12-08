@@ -29,6 +29,7 @@ Paths in backticks start at the project root. Short module names such as `app.py
 | [dashboard](dashboard.md) | Page structure, hard rules, layout editing, theme, speed, accessibility, hooks | Touching the page |
 | [constraints](constraints.md) | Rules that must never break, where enforced, which test | Planning any change |
 | [decisions](decisions.md) | Why it is built this way | Questioning a design choice |
+| [decisions 2](decisions-2.md) | Decisions D26 onward | Questioning a design choice from D26 on |
 | [testing](testing.md) | Windows and container tests, demo checks, browser checklist, overhead, unverified parts | Verifying |
 | [change guide](change-guide.md) | Checklist and step-by-step recipes | Writing the plan |
 | [issue status](issue-status.md) | What each GitHub issue status means, who sets it, and how | Starting, handing over or finishing a ticket |
