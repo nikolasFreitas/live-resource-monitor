@@ -523,7 +523,8 @@ class AssistantFileTests(unittest.TestCase):
 
 class EndToEndRuleTests(FixtureCase):
     """Each rule through check_root on a folder tree. A clean tree gives no finding; one planted fault gives exactly one,
-    at its file, line and rule letter. Each rule has a case here, so dropping its call from check_root fails a test."""
+    at its file, line and rule letter. Each rule has a case here, so dropping its call from check_root fails a test.
+    The findings come back sorted by file, line and rule letter, and a test checks that order."""
 
     def test_a_clean_tree_has_no_finding(self) -> None:
         self.assertEqual(self.check(), [])
@@ -551,6 +552,20 @@ class EndToEndRuleTests(FixtureCase):
 
     def test_rule_e_claude_md_without_the_agents_line_is_one_finding(self) -> None:
         self.assertEqual(self.check({"CLAUDE.md": "# Claude\n"}), [("CLAUDE.md", 1, "E")])
+
+    def test_rule_d_an_existing_anchor_in_another_file_passes_and_a_missing_one_is_one_finding(self) -> None:
+        text = "# Objectives\n\n[existing](other.md#existing-heading)\n[missing](other.md#missing-heading)\n"
+        other = "# Other\n\n## Existing heading\n"
+        self.assertEqual(self.check({OBJECTIVES: text, ARCH + "other.md": other}), [(OBJECTIVES, 4, "D")])
+
+    def test_findings_come_back_sorted_by_file_line_and_rule(self) -> None:
+        # The rules collect line 5 (rule B) before line 3 (rule C), and AGENTS.md (rule E) last. The expected list is
+        # sorted, so an unsorted result differs from it.
+        text = f"# Objectives\n\n`harness/architecture/missing.md`\n\nSee {ID_PREFIXES[0]}-8 here.\n"
+        self.assertEqual(
+            self.check({OBJECTIVES: text, "AGENTS.md": "x\n" * 16}),
+            [("AGENTS.md", 16, "E"), (OBJECTIVES, 3, "C"), (OBJECTIVES, 5, "B")],
+        )
 
 
 class CommandLineTests(FixtureCase):
