@@ -12,9 +12,10 @@ The server reads these files again for every request.
 | Below | `#tblBox` with `#tblDetails`; `#footer` | Newest 30 samples (built only while open); device names and history span |
 | Overlays | `#limitsDlg`, `#infoPop` | Limits editor; the one info popover |
 
-Script sections, in order (search the comment headers): state; data and TTL; bucketing, axes, line runs, sample lookup; **limits pure** (no DOM, between `BEGIN` and `END`); crosshair; chart object (`makeChart`); stat tiles;
-throttle chips and thread bars; lag check; events; chart and stat definitions; render loop; limits editor; sound; info data and popovers; connection; server messages (`handleMessage`, `setDemo`, `helloThresholds`); controls
+Script sections, in order (search the comment headers): state, with the **state data**, **number helpers** and **small helpers** regions; data and TTL, bucketing, axes, line runs, with the **chart and state** region; sample lookup, with the **sample lookup** region; **limits pure** (no DOM, between `BEGIN` and `END`); crosshair; chart object (`makeChart`); stat tiles;
+throttle chips and thread bars; lag check; events; chart and stat definitions; render loop; limits editor; sound; info data and popovers; connection; server messages (`handleMessage`, `setDemo`, `helloThresholds`), with the **format interval** region; controls
 (`init`); test hooks; **layout pure** (between `BEGIN layout pure` and `END layout pure`); layout controller. Their layers: [code structure](code-structure.md#page-layers).
+The six regions above sit between `// ---- <name> BEGIN` and `// ---- <name> END` lines and use no DOM; `tests/page_logic.test.js` runs them in node, alongside the limits region.
 
 Data flow: `handleMessage` updates state (`setHistory`, `ingest`, `applyEvents`, `applyThresholds`) and sets `S.dirty`. `frame` calls `renderAll` only when dirty, not paused and visible. Pause freezes drawing, not intake;
 the event list and tags still update.

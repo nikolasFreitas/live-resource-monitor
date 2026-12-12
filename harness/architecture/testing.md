@@ -9,7 +9,7 @@ python -m pytest tests
 python -m pytest tests/test_thresholds.py -v
 python -m pytest tests --cov=live_resource_monitor --cov-branch --cov-report=term-missing
 python -m pytest devtools -p no:cacheprovider -q   # developer tool tests; the unit-tests hook does not run them
-node --test tests/page_logic.test.js   # the page's marked pure regions in node (needs Node.js)
+node --test tests/page_logic.test.js   # the chart, state and helper regions and the limits region in node (needs Node.js)
 ```
 Where a ticket shows a `python -m unittest` command, run the pytest equivalent (`python -m pytest <folder or file>`,
 `-k <name>` for one class), because the unittest command misses plain pytest functions.
@@ -29,7 +29,7 @@ The pre-push stage runs ruff, mypy (hook `mypy`), the repository guard (hook `re
 | `tests/test_server.py` | HTTP, library routes, WebSocket, app, replay, address rules | Loopback sockets on free ports, temporary folders, fake collectors | All runs |
 | `tests/test_vendor.py` | The bundled library is unchanged | Reads the three files | All runs |
 | `tests/test_layout_script.py` | `LayoutRegistryTest`: block lists against the markup. `LayoutScriptTest`: [the layout script check](#the-layout-script-check) | The latter runs `node` | `LayoutRegistryTest` runs. **`LayoutScriptTest` needs Node.js: skipped without it**, on any system |
-| `tests/test_page_logic.py` | `PageLogicTest`: the marked pure regions of the page, run in node by `tests/page_logic.test.js`. `PageLogicMarkerTest`: the limits markers in the page | The former runs `node` | `PageLogicMarkerTest` runs. **`PageLogicTest` needs Node.js: skipped without it** (reason `needs node`), on any system |
+| `tests/test_page_logic.py` | `PageLogicTest`: the chart, state and helper regions and the limits region of the page, run in node by `tests/page_logic.test.js`. `PageLogicMarkerTest`: the limits markers in the page, and that the page claims no node check | The former runs `node` | `PageLogicMarkerTest` runs. **`PageLogicTest` needs Node.js: skipped without it** (reason `needs node`), on any system |
 | `tests/test_demo.py` | Demo data and pings, no-I/O and portable core, bind rules, `hello`, saved limits, `SIGTERM`, page text | Starts demo processes on free ports | One real-collector comparison is skipped (on Windows it reads collectors without pinging) |
 | `tests/test_netmon.py` | Ping statistics, collector logic | `LiveNetmonTests` reads counters and **pings** the default gateway, `127.0.0.1` (loopback), `1.1.1.1`, `8.8.8.8` and `192.0.2.1` | Whole module skipped |
 | `tests/test_cpu_gpu.py` | CPU and GPU maths and readers | Live CPU reads; live GPU reads if `nvml.dll` exists | CPU classes and `LiveGpuTests` skipped; pure GPU logic runs |
@@ -67,7 +67,7 @@ node tests/layout_script_check.js live_resource_monitor/static/index.html live_r
   `loadLS` and `saveLS`. Keep those forms; stub there any new page function the layout code calls.
 - It has its own copy of the block lists and expects 21 blocks.
 - Its stub has no real layout, so dragging, drawn sizes and CSS are browser checks. `tests/page_logic.test.js` runs
-  the marked pure regions (see the Windows tests table), and the rest of the page script is checked by syntax and in a browser.
+  the chart, state and helper regions and the limits region (see the Windows tests table), and the rest of the page script is checked by syntax and in a browser.
 
 ## Container tests
 Needs Docker with Linux containers; the build installs pytest from PyPI. The image holds a copy of the code: **rebuild after every change**.
