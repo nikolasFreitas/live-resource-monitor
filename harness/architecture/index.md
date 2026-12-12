@@ -21,6 +21,7 @@ Paths in backticks start at the project root. Short module names such as `app.py
 | [objectives](objectives.md) | Purpose, goals and targets, non-goals, does a change belong | Judging a new idea |
 | [overview](overview.md) | Components, command line, threads, life of a sample, history, demo, Docker | You are new, or change timing or wiring |
 | [modules](modules.md) | What each file owns, its names, platform and tests | Deciding where code goes |
+| [developer tools](devtools.md) | The developer checks in `devtools/`: what each owns, its hooks and tests | Changing a developer check |
 | [code structure](code-structure.md) | Layers, allowed imports, strategies, one job each, functions or classes, page layers, known deviations | Adding or moving code, or reviewing a code change |
 | [data sources](data-sources.md) | Windows APIs, sample shape, units, `null`, gotchas | Touching a value or a collector |
 | [protocol](protocol.md) | Routes, WebSocket messages, security checks, size limits | Touching server, messages or the page's connection |
@@ -29,13 +30,15 @@ Paths in backticks start at the project root. Short module names such as `app.py
 | [dashboard](dashboard.md) | Page structure, hard rules, layout editing, theme, speed, accessibility, hooks | Touching the page |
 | [constraints](constraints.md) | Rules that must never break, where enforced, which test | Planning any change |
 | [decisions](decisions.md) | Why it is built this way | Questioning a design choice |
+| [decisions 2](decisions-2.md) | Decisions D26 onward | Questioning a design choice from D26 on |
 | [testing](testing.md) | Windows and container tests, demo checks, browser checklist, overhead, unverified parts | Verifying |
 | [change guide](change-guide.md) | Checklist and step-by-step recipes | Writing the plan |
 | [issue status](issue-status.md) | What each GitHub issue status means, who sets it, and how | Starting, handing over or finishing a ticket |
 | [work plan](work-plan.md) | Every ticket in groups, the order to do them in, how to pick work, the group graph | Choosing what to work on next |
+| [assistant setup](assistant-setup.md) | Commands an assistant may run, its cautions and the files that set it up | Setting up an assistant or changing its rules |
 
 ## Change map
-All "test_..." names are files in `tests/`. "Browser" means the [checklist](testing.md#browser-checklist).
+All "test_..." names are files in `tests/` or `devtools/`. "Browser" means the [checklist](testing.md#browser-checklist).
 
 | If you change | Read | Edit | Verify with |
 |---|---|---|---|
@@ -54,7 +57,8 @@ All "test_..." names are files in `tests/`. "Browser" means the [checklist](test
 | The match-server finder | [modules](modules.md), [constraints](constraints.md) | `tools/find_game_server.py` | test_find_game_server; live capture stays unverified |
 | Demo mode | [overview](overview.md#demo-mode), [constraints](constraints.md) | `live_resource_monitor/demo.py`, `app.py`, page | test_demo; demo in a browser |
 | Docker | [overview](overview.md#docker-shape), [decisions](decisions.md), [testing](testing.md#container-tests) | `Dockerfile`, `.dockerignore`, `README.md` | Build, container tests, health check |
-| The publishing checks: the repo guard for personal and local-only text | [modules](modules.md), [constraints](constraints.md) (C14) | `devtools/repo_guard.py`; its hook entries in `.pre-commit-config.yaml` | `devtools/test_repo_guard.py`; a hook run |
+| The publishing checks: the repo guard for personal and local-only text | [developer tools](devtools.md), [constraints](constraints.md) (C14) | `devtools/repo_guard.py`; its hook entries in `.pre-commit-config.yaml` | `devtools/test_repo_guard.py`; a hook run |
+| A harness document: its lines, links, paths or ids | [keeping these documents true](#keeping-these-documents-true) | `devtools/harness_check.py` | `test_harness_check`; `python devtools/harness_check.py` |
 | Choosing or starting a ticket | [work plan](work-plan.md), [issue status](issue-status.md) | The issue's GitHub status | The status reads back as set |
 
 ## Rules that must never break

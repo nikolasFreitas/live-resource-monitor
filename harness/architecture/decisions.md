@@ -1,5 +1,7 @@
 # Decisions
 
+Decisions D26 onward are in decisions-2.md
+
 Short records: what was decided, why, and what would justify looking again. Hard rules:
 [constraints](constraints.md).
 

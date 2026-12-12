@@ -8,7 +8,7 @@ using.
 python -m pytest tests
 python -m pytest tests/test_thresholds.py -v
 python -m pytest tests --cov=live_resource_monitor --cov-branch --cov-report=term-missing
-python -m pytest devtools -p no:cacheprovider -q   # repository guard tests; the unit-tests hook does not run them
+python -m pytest devtools -p no:cacheprovider -q   # developer tool tests; the unit-tests hook does not run them
 ```
 Where a ticket shows a `python -m unittest` command, run the pytest equivalent (`python -m pytest <folder or file>`,
 `-k <name>` for one class), because the unittest command misses plain pytest functions.
@@ -147,6 +147,20 @@ The budget is goal G1 in [objectives](objectives.md#goals). No test enforces it.
 4. Check that sample spacing stays near the interval and that no section is unexpectedly `null`.
 
 Say which of these you did not do. Demo mode does not measure the cost of real collectors.
+
+## Document checks
+```powershell
+python devtools/harness_check.py
+```
+Run from the project root. Exit 0 with no output means no finding; each finding prints `<file>:<line>: <rule> <reason>`.
+The `checks` job of CI runs it as the step `Harness check`, after the developer tool tests. Its rules, one line each:
+- A. Line limits: `index.md` 110 lines; `limits.md`, `protocol.md`, `modules.md`, `data-sources.md` and `testing.md` 220; every other document of the set 160; `index.md` must have a document map with links.
+- B. Internal ids: a ticket prefix followed by a digit, and the decision-log word in capitals, are findings on any line.
+- C. A backticked path with a slash exists from the project root; a glob matches a file; a token ending in a slash is a folder.
+- D. A link to a repository file, inline or a `[label]: target` definition, resolves with the same case, and its `#anchor` is a heading of that file; a link with a scheme is not fetched.
+- E. `AGENTS.md` has at most 15 lines and links `assistant-setup.md` once that page exists; `CLAUDE.md` has the line `@AGENTS.md`.
+
+The rules and their limits are in [developer tools](devtools.md).
 
 ## Cautions
 - Live tests send a few pings. That is expected; say so when you run them.
