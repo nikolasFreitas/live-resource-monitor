@@ -883,7 +883,7 @@ function valueAtTime(T, bucketVal, arr, getV, intervalMs, bucketMs) {
   return getV(arr[dL <= dR ? L : R]);
 }
 
-// ---- limits pure BEGIN (no DOM; unit-checked with node)
+// ---- limits pure BEGIN (no DOM)
 var LIM_SHORT = {
   ping_router: 'router', ping_internet: 'internet', ping_game: 'match', jitter_internet: 'jitter',
   loss_internet: 'loss', loss_game: 'loss match', up_mbps: 'upload', down_mbps: 'download', gpu_drop: 'GPU floor',
