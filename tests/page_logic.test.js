@@ -1,4 +1,4 @@
-// Page logic tests: runs the marked pure regions of the page script (the six chart, state and helper regions and the limits region) in a vm context, with Node's built-in test runner.
+// Page logic tests: runs the marked pure regions of the page script (the six chart, state and helper regions, the limits region and the throttle chips region) in a vm context, with Node's built-in test runner.
 // A region runs between its markers, `// ---- <name> BEGIN` and `// ---- <name> END`, and the cut keeps both lines.
 // Standard library only, no package file. Run from the project root: node --test tests/page_logic.test.js
 // Called by tests/test_page_logic.py (PageLogicTest). Node is a development aid; without it that test is skipped.
@@ -52,21 +52,101 @@ function plain(value) {
 // The six chart, state and helper regions, in file order.
 const CHART_REGIONS = ['state data', 'number helpers', 'small helpers', 'chart and state', 'sample lookup', 'format interval'];
 
+// The regions named in `names`, cut and run in file order (by the position of their BEGIN marker) in a new vm context
+// made from `globals`. Returns the context. Each call gives a fresh context when the caller passes a fresh `globals`.
+function loadRegions(names, globals) {
+  const page = readPage();
+  const beginAt = (name) => page.indexOf(`// ---- ${name} BEGIN`);
+  const ordered = names.slice().sort((a, b) => beginAt(a) - beginAt(b));
+  const code = ordered.map((name) => cutRegion(page, name)).join('\n');
+  const context = vm.createContext(globals);
+  vm.runInContext(code, context);
+  return context;
+}
+
 // A new vm context holding the six regions, run in file order. nowMs() returns clock.t, which a case sets to move time.
 // Nothing else is stubbed: these regions use no DOM, canvas, storage or window.
 function loadChartRegions(clock) {
-  const page = readPage();
-  const beginAt = (name) => page.indexOf(`// ---- ${name} BEGIN`);
-  const ordered = CHART_REGIONS.slice().sort((a, b) => beginAt(a) - beginAt(b));
-  const code = ordered.map((name) => cutRegion(page, name)).join('\n');
-  const context = vm.createContext({ nowMs: () => clock.t });
-  vm.runInContext(code, context);
-  return context;
+  return loadRegions(CHART_REGIONS, { nowMs: () => clock.t });
 }
 
 // The local clock offset of instant t in ms, from the zone in this test. The page's localOffsetMs is the one under test.
 function zoneOffsetMs(t) {
   return -new Date(t).getTimezoneOffset() * 60000;
+}
+
+// The limits region and the throttle chips region run together. Three names come from outside them: isNum (number
+// helpers), niceStep and scaleTop (chart and state). hasKey is in the limits region itself. The four regions are joined
+// in file order and run in a new empty context. No stub is added: a missing name throws when the code using it runs.
+const LIMIT_REGIONS = ['number helpers', 'chart and state', 'limits pure', 'throttle chips'];
+
+// A new empty vm context holding the four regions. Each call gives a fresh context.
+function loadLimitRegions() {
+  return loadRegions(LIMIT_REGIONS, {});
+}
+
+// The limits region with one extra line put just before its END marker. The DOM check self-test uses it.
+function limitsRegionWith(extraLine) {
+  const lines = cutRegion(readPage(), 'limits pure').split('\n');
+  lines.splice(lines.length - 1, 0, extraLine);
+  return lines.join('\n');
+}
+
+// Names that would reach into the browser, and the $ character. The list may grow, not shrink.
+const DOM_TOKENS = ['document', 'window', 'navigator', 'localStorage', 'getElementById', 'querySelector',
+  'addEventListener', 'createElement', 'innerHTML', 'textContent', '$'];
+
+// The code with its // line comments removed. The scan tracks quoted text (single, double and back quotes, with
+// backslash escapes), so a // inside a string, such as a URL, stays. Block comments are not removed: a token in one
+// still counts, which errs on the safe side. Regular expression literals are not handled: a quote or // inside one
+// would mislead the scan. Neither region has one today.
+function stripLineComments(code) {
+  let out = '';
+  let quote = null;
+  let i = 0;
+  while (i < code.length) {
+    const ch = code[i];
+    if (quote !== null) {
+      out += ch;
+      if (ch === '\\' && i + 1 < code.length) {
+        out += code[i + 1];
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      i += 1;
+    } else if (ch === '\'' || ch === '"' || ch === '`') {
+      quote = ch;
+      out += ch;
+      i += 1;
+    } else if (ch === '/' && code[i + 1] === '/') {
+      const eol = code.indexOf('\n', i);
+      if (eol < 0) break;
+      i = eol;
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+// The DOM tokens found in the code, without its // comments, in DOM_TOKENS order. An empty list when there are none.
+function domTokens(code) {
+  const bare = stripLineComments(code);
+  return DOM_TOKENS.filter((token) => bare.includes(token));
+}
+
+// Inputs built from the shapes the page code reads: an event, a limit meta, a row of the limits form, a chart pin.
+function makeEv(over) {
+  return Object.assign({ id: 1, metric: 'ping_internet', level: 'warn', start: 1000, peak: 5, peak_t: 1000, end: null }, over);
+}
+const LIMIT_META = { min: 0, max: 100, unit: '%', direction: 'above' };
+function makeRow(over) {
+  return Object.assign({ warn: 50, crit: null, for_s: 0, clear_margin: 0 }, over);
+}
+function makePin(x, y, level, ids) {
+  return { x: x, y: y, level: level, ids: ids };
 }
 
 // ---- cases ----
@@ -484,6 +564,454 @@ describe('sample lookup', () => {
     const ctx = loadChartRegions({ t: 0 });
     assert.strictEqual(ctx.valueAtTime(5000, null, [{ t: 0, v: 1 }, { t: 10000, v: 2 }], getV, 1000, 1000), null);
     assert.strictEqual(ctx.valueAtTime(1000, null, [{ t: 0, v: 10 }, { t: 1000, v: null }], getV, 1000, 1000), null);
+  });
+});
+
+describe('limits: text and keys', () => {
+  it('fmtV gives a dash for null, a string, NaN and Infinity, and rounds to two decimals', () => {
+    const ctx = loadLimitRegions();
+    assert.strictEqual(ctx.fmtV(null), '-');
+    assert.strictEqual(ctx.fmtV('5'), '-');
+    assert.strictEqual(ctx.fmtV(NaN), '-');
+    assert.strictEqual(ctx.fmtV(Infinity), '-');
+    assert.strictEqual(ctx.fmtV(2), '2');
+    assert.strictEqual(ctx.fmtV(1.236), '1.24');
+  });
+
+  it('fmtDur gives seconds under a minute, and minutes and seconds from a minute', () => {
+    const ctx = loadLimitRegions();
+    assert.strictEqual(ctx.fmtDur(0), '0 s');
+    assert.strictEqual(ctx.fmtDur(59500), '1 min 0 s');
+    assert.strictEqual(ctx.fmtDur(125000), '2 min 5 s');
+  });
+
+  it('levelWord and levelIcon give the word and the icon of crit and warn', () => {
+    const ctx = loadLimitRegions();
+    assert.strictEqual(ctx.levelWord('crit'), 'Critical');
+    assert.strictEqual(ctx.levelIcon('crit'), '\u25C6');
+    assert.strictEqual(ctx.levelWord('warn'), 'Warning');
+    assert.strictEqual(ctx.levelIcon('warn'), '\u25B2');
+  });
+
+  it('hasKey is true for an own key whose value is undefined, and false for an inherited key', () => {
+    const ctx = loadLimitRegions();
+    assert.strictEqual(ctx.hasKey({ own: undefined }, 'own'), true);
+    assert.strictEqual(ctx.hasKey(Object.create({ inherited: 1 }), 'inherited'), false);
+  });
+});
+
+describe('limits: events', () => {
+  it('evValid is true for an open event (end null) and for a closed one (end a number)', () => {
+    const ctx = loadLimitRegions();
+    assert.strictEqual(ctx.evValid(makeEv()), true);
+    assert.strictEqual(ctx.evValid(makeEv({ end: 2000 })), true);
+  });
+
+  it('evValid is false for level info, a string id, a missing peak, an undefined end, and a null event', () => {
+    const ctx = loadLimitRegions();
+    const noPeak = makeEv();
+    delete noPeak.peak;
+    assert.strictEqual(ctx.evValid(makeEv({ level: 'info' })), false);
+    assert.strictEqual(ctx.evValid(makeEv({ id: '1' })), false);
+    assert.strictEqual(ctx.evValid(noPeak), false);
+    assert.strictEqual(ctx.evValid(makeEv({ end: undefined })), false);
+    assert.strictEqual(ctx.evValid(null), false);
+  });
+
+  it('copyEv copies the own keys and not the inherited keys, and a change to the copy leaves the input unchanged', () => {
+    const ctx = loadLimitRegions();
+    const input = Object.assign(Object.create({ inherited: 'yes' }), makeEv({ end: 2000 }));
+    const copy = ctx.copyEv(input);
+    assert.deepStrictEqual(Object.keys(copy).sort(), Object.keys(input).sort());
+    assert.deepStrictEqual(plain(copy), makeEv({ end: 2000 }));
+    copy.level = 'crit';
+    assert.strictEqual(input.level, 'warn');
+  });
+
+  it('evOrder puts the earlier start first, and the lower id first for equal starts', () => {
+    const ctx = loadLimitRegions();
+    const early = makeEv({ id: 9, start: 1000 });
+    const late = makeEv({ id: 1, start: 2000 });
+    assert.deepStrictEqual([late, early].sort(ctx.evOrder).map((e) => e.id), [9, 1]);
+    const high = makeEv({ id: 2, start: 5000 });
+    const low = makeEv({ id: 1, start: 5000 });
+    assert.deepStrictEqual([high, low].sort(ctx.evOrder).map((e) => e.id), [1, 2]);
+  });
+
+  it('evMerge replaces an event with the same id by the incoming one', () => {
+    const ctx = loadLimitRegions();
+    const old = [makeEv({ id: 1, level: 'warn', start: 1000 }), makeEv({ id: 2, start: 2000 })];
+    const incoming = [makeEv({ id: 1, level: 'crit', start: 1000, peak: 9 })];
+    assert.deepStrictEqual(plain(ctx.evMerge(old, incoming, false)), [
+      makeEv({ id: 1, level: 'crit', start: 1000, peak: 9 }),
+      makeEv({ id: 2, start: 2000 }),
+    ]);
+  });
+
+  it('evMerge skips an invalid incoming event', () => {
+    const ctx = loadLimitRegions();
+    const old = [makeEv({ id: 1, start: 1000 })];
+    const incoming = [null, makeEv({ id: 3, level: 'info' }), makeEv({ id: 4, end: undefined })];
+    assert.deepStrictEqual(plain(ctx.evMerge(old, incoming, false)), [makeEv({ id: 1, start: 1000 })]);
+  });
+
+  it('evMerge with reset true drops the old list', () => {
+    const ctx = loadLimitRegions();
+    const old = [makeEv({ id: 1, start: 1000 }), makeEv({ id: 2, start: 2000 })];
+    assert.deepStrictEqual(plain(ctx.evMerge(old, [makeEv({ id: 5, start: 500 })], true)), [makeEv({ id: 5, start: 500 })]);
+  });
+
+  it('evMerge gives the result sorted by evOrder, and leaves the input unchanged', () => {
+    const ctx = loadLimitRegions();
+    const old = [makeEv({ id: 2, start: 2000 })];
+    const incoming = [makeEv({ id: 7, start: 3000 }), makeEv({ id: 6, start: 1000 })];
+    const before = JSON.stringify([old, incoming]);
+    assert.deepStrictEqual(plain(ctx.evMerge(old, incoming, false)).map((e) => e.id), [6, 2, 7]);
+    assert.strictEqual(JSON.stringify([old, incoming]), before);
+  });
+
+  it('evTrim keeps a closed event exactly ttlS * 1000 ms old, drops one 1 ms older, and always keeps an open event', () => {
+    const ctx = loadLimitRegions();
+    const nowT = 100000;
+    const open = makeEv({ id: 1, start: 1000, end: null });
+    const atLimit = makeEv({ id: 2, end: nowT - 60 * 1000 });
+    const justOver = makeEv({ id: 3, end: nowT - 60 * 1000 - 1 });
+    assert.deepStrictEqual(plain(ctx.evTrim([open, atLimit, justOver], nowT, 60)).map((e) => e.id), [1, 2]);
+  });
+
+  it('pinBest gives the critical event over a later warning, in either order of ids', () => {
+    const ctx = loadLimitRegions();
+    const byId = { 1: makeEv({ id: 1, level: 'crit', start: 1000 }), 2: makeEv({ id: 2, level: 'warn', start: 5000 }) };
+    assert.strictEqual(ctx.pinBest(byId, [2, 1]), 1);
+    assert.strictEqual(ctx.pinBest(byId, [1, 2]), 1);
+  });
+
+  it('pinBest gives the later start when the levels are the same', () => {
+    const ctx = loadLimitRegions();
+    const byId = { 1: makeEv({ id: 1, level: 'warn', start: 1000 }), 2: makeEv({ id: 2, level: 'warn', start: 2000 }) };
+    assert.strictEqual(ctx.pinBest(byId, [1, 2]), 2);
+    assert.strictEqual(ctx.pinBest(byId, [2, 1]), 2);
+  });
+
+  it('pinBest gives the id listed first when the starts are equal', () => {
+    const ctx = loadLimitRegions();
+    const byId = { 1: makeEv({ id: 1, level: 'warn', start: 1000 }), 2: makeEv({ id: 2, level: 'warn', start: 1000 }) };
+    assert.strictEqual(ctx.pinBest(byId, [2, 1]), 2);
+    assert.strictEqual(ctx.pinBest(byId, [1, 2]), 1);
+  });
+
+  it('pinBest skips missing ids, and gives null when there is no event', () => {
+    const ctx = loadLimitRegions();
+    assert.strictEqual(ctx.pinBest({ 1: makeEv({ id: 1 }) }, [99, 1]), 1);
+    assert.strictEqual(ctx.pinBest({}, [99]), null);
+    assert.strictEqual(ctx.pinBest({}, []), null);
+  });
+});
+
+describe('limits: pins, labels and scale', () => {
+  it('clusterPins merges pins 5 px apart, joins their ids, and keeps the first pin x and y', () => {
+    const ctx = loadLimitRegions();
+    const out = plain(ctx.clusterPins([makePin(100, 50, 'warn', [1]), makePin(103, 54, 'warn', [2])], 10));
+    assert.deepStrictEqual(out, [{ x: 100, y: 50, level: 'warn', ids: [1, 2] }]);
+  });
+
+  it('clusterPins merges pins exactly 10 px apart in x, and keeps pins 11 px apart', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.clusterPins([makePin(100, 50, 'warn', [1]), makePin(110, 50, 'warn', [2])], 10)),
+      [{ x: 100, y: 50, level: 'warn', ids: [1, 2] }]);
+    assert.deepStrictEqual(plain(ctx.clusterPins([makePin(100, 50, 'warn', [1]), makePin(111, 50, 'warn', [2])], 10)),
+      [{ x: 100, y: 50, level: 'warn', ids: [1] }, { x: 111, y: 50, level: 'warn', ids: [2] }]);
+  });
+
+  it('clusterPins makes a cluster critical when one of its pins is critical', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.clusterPins([makePin(100, 50, 'warn', [1]), makePin(103, 50, 'crit', [2])], 10)),
+      [{ x: 100, y: 50, level: 'crit', ids: [1, 2] }]);
+    assert.deepStrictEqual(plain(ctx.clusterPins([makePin(100, 50, 'crit', [1]), makePin(103, 50, 'warn', [2])], 10)),
+      [{ x: 100, y: 50, level: 'crit', ids: [1, 2] }]);
+  });
+
+  it('placeLabels puts the label of one line above it', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.placeLabels([{ y: 50 }], 0, 200, 16)), [34]);
+  });
+
+  it('placeLabels stacks the labels of two lines at the same y', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.placeLabels([{ y: 50 }, { y: 50 }], 0, 200, 16)), [34, 50]);
+  });
+
+  it('placeLabels moves labels up when the lines are near the bottom', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.placeLabels([{ y: 100 }, { y: 105 }], 0, 110, 16)), [78, 94]);
+  });
+
+  it('placeLabels gives [] with no lines', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.placeLabels([], 0, 200, 16)), []);
+  });
+
+  it('scaleWithLines grows the top to 150 for a line within twice the data', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.scaleWithLines(100, 0, [150])), { top: 150, step: 50, ticks: [0, 50, 100, 150], drawn: [true] });
+  });
+
+  it('scaleWithLines keeps the top at 100 for a line over twice the data, and does not draw it', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.scaleWithLines(100, 0, [250])), { top: 100, step: 50, ticks: [0, 50, 100], drawn: [false] });
+  });
+
+  it('scaleWithLines gives top 10 and step 5 from minTop when there is no data', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.scaleWithLines(0, 10, [])), { top: 10, step: 5, ticks: [0, 5, 10], drawn: [] });
+  });
+});
+
+describe('limits: lines, sound and diff', () => {
+  it('limitLinesFor gives the warning line, then the critical line, of an enabled metric on cLat', () => {
+    const ctx = loadLimitRegions();
+    const cfg = { ping_internet: { enabled: true, warn: 50, crit: 100 } };
+    assert.deepStrictEqual(plain(ctx.limitLinesFor('cLat', cfg, { game: false })), [
+      { mid: 'ping_internet', level: 'warn', value: 50, text: 'internet warn 50' },
+      { mid: 'ping_internet', level: 'crit', value: 100, text: 'internet crit 100' },
+    ]);
+  });
+
+  it('limitLinesFor gives the match line only while the game series is shown', () => {
+    const ctx = loadLimitRegions();
+    const cfg = { ping_game: { enabled: true, warn: 30, crit: null } };
+    assert.deepStrictEqual(plain(ctx.limitLinesFor('cLat', cfg, { game: true })), [
+      { mid: 'ping_game', level: 'warn', value: 30, text: 'match warn 30' },
+    ]);
+    assert.deepStrictEqual(plain(ctx.limitLinesFor('cLat', cfg, { game: false })), []);
+  });
+
+  it('limitLinesFor gives [] for a disabled metric', () => {
+    const ctx = loadLimitRegions();
+    const cfg = { ping_internet: { enabled: false, warn: 50, crit: 100 } };
+    assert.deepStrictEqual(plain(ctx.limitLinesFor('cLat', cfg, { game: true })), []);
+  });
+
+  it('limitLinesFor gives only the critical line when the warning is null', () => {
+    const ctx = loadLimitRegions();
+    const cfg = { ping_internet: { enabled: true, warn: null, crit: 100 } };
+    assert.deepStrictEqual(plain(ctx.limitLinesFor('cLat', cfg, { game: true })), [
+      { mid: 'ping_internet', level: 'crit', value: 100, text: 'internet crit 100' },
+    ]);
+  });
+
+  it('limitLinesFor gives [] for an unknown canvas id or for null settings', () => {
+    const ctx = loadLimitRegions();
+    const cfg = { ping_internet: { enabled: true, warn: 50, crit: 100 } };
+    assert.deepStrictEqual(plain(ctx.limitLinesFor('cNoSuchChart', cfg, { game: true })), []);
+    assert.deepStrictEqual(plain(ctx.limitLinesFor('cLat', null, { game: true })), []);
+  });
+
+  it('limitLinesFor gives [] when the warning and the critical are not numbers', () => {
+    const ctx = loadLimitRegions();
+    const cfg = { ping_internet: { enabled: true, warn: 'bad', crit: 'bad' } };
+    assert.deepStrictEqual(plain(ctx.limitLinesFor('cLat', cfg, { game: true })), []);
+  });
+
+  it('soundWants is true for warn in all mode, for crit only in crit mode, and never in off mode', () => {
+    const ctx = loadLimitRegions();
+    assert.strictEqual(ctx.soundWants('all', 'warn'), true);
+    assert.strictEqual(ctx.soundWants('crit', 'crit'), true);
+    assert.strictEqual(ctx.soundWants('crit', 'warn'), false);
+    assert.strictEqual(ctx.soundWants('off', 'crit'), false);
+    assert.strictEqual(ctx.soundWants('off', 'warn'), false);
+  });
+
+  it('beepAllowed is true for a gap of 5000 ms and false for a gap of 4999 ms', () => {
+    const ctx = loadLimitRegions();
+    assert.strictEqual(ctx.beepAllowed(5000, 0), true);
+    assert.strictEqual(ctx.beepAllowed(4999, 0), false);
+  });
+
+  it('diffLimits gives {} for equal settings', () => {
+    const ctx = loadLimitRegions();
+    const settings = { ping_internet: { enabled: true, warn: 50, crit: 100, for_s: 5, clear_margin: 10 } };
+    const fields = { ping_internet: { enabled: true, warn: 50, crit: 100, for_s: 5, clear_margin: 10 } };
+    assert.deepStrictEqual(plain(ctx.diffLimits(settings, fields)), {});
+  });
+
+  it('diffLimits gives only the changed field of a metric', () => {
+    const ctx = loadLimitRegions();
+    const settings = { ping_internet: { enabled: true, warn: 50, crit: 100, for_s: 5, clear_margin: 10 } };
+    const fields = { ping_internet: { enabled: true, warn: 60, crit: 100, for_s: 5, clear_margin: 10 } };
+    assert.deepStrictEqual(plain(ctx.diffLimits(settings, fields)), { ping_internet: { warn: 60 } });
+  });
+
+  it('diffLimits gives all the given fields of a metric missing from the settings', () => {
+    const ctx = loadLimitRegions();
+    const full = { ping_router: { enabled: true, warn: 20, crit: null, for_s: 0, clear_margin: 5 } };
+    assert.deepStrictEqual(plain(ctx.diffLimits({}, full)), full);
+    const partial = { ping_router: { enabled: true, warn: 20 } };
+    assert.deepStrictEqual(plain(ctx.diffLimits({}, partial)), partial);
+  });
+});
+
+describe('limits: errors', () => {
+  it('limitErrors gives [] for a valid row', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.limitErrors(LIMIT_META, makeRow({ warn: 50, crit: 80, for_s: 5, clear_margin: 10 }))), []);
+  });
+
+  it('limitErrors says the warning is required when it is null', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.limitErrors(LIMIT_META, makeRow({ warn: null }))), ['Warning is required.']);
+  });
+
+  it('limitErrors says the warning must be a number when it is bad', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.limitErrors(LIMIT_META, makeRow({ warn: 'bad' }))), ['Warning must be a number.']);
+  });
+
+  it('limitErrors gives the range when the warning is out of range', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.limitErrors(LIMIT_META, makeRow({ warn: 150 }))), ['Warning must be from 0 to 100 %.']);
+  });
+
+  it('limitErrors says critical must be greater than warning for an above limit when they are equal', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.limitErrors(LIMIT_META, makeRow({ warn: 50, crit: 50 }))),
+      ['For an above limit, critical must be greater than warning, or empty.']);
+  });
+
+  it('limitErrors gives the range when the critical is out of range', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.limitErrors(LIMIT_META, makeRow({ warn: 50, crit: 120 }))),
+      ['Critical must be from 0 to 100 %, or empty for none.']);
+  });
+
+  it('limitErrors says the critical must be a number when it is bad', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.limitErrors(LIMIT_META, makeRow({ warn: 50, crit: 'bad' }))),
+      ['Critical must be a number, or empty for none.']);
+  });
+
+  it('limitErrors gives the hold range when hold is over 60 seconds', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.limitErrors(LIMIT_META, makeRow({ for_s: 61 }))), ['Hold must be from 0 to 60 seconds.']);
+  });
+
+  it('limitErrors gives the clear margin range when the margin is over the span', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.limitErrors(LIMIT_META, makeRow({ clear_margin: 101 }))), ['Clear margin must be from 0 to 100 %.']);
+  });
+
+  it('limitErrors says critical must be less than warning for a below limit with critical above warning', () => {
+    const ctx = loadLimitRegions();
+    const below = Object.assign({}, LIMIT_META, { direction: 'below' });
+    assert.deepStrictEqual(plain(ctx.limitErrors(below, makeRow({ warn: 50, crit: 60 }))),
+      ['For a below limit, critical must be less than warning, or empty.']);
+  });
+
+  it('limitErrors says a drop limit has no critical value', () => {
+    const ctx = loadLimitRegions();
+    const drop = Object.assign({}, LIMIT_META, { direction: 'drop' });
+    assert.deepStrictEqual(plain(ctx.limitErrors(drop, makeRow({ warn: 50, crit: 20 }))),
+      ['A drop limit has no critical value. Leave it empty.']);
+  });
+
+  it('limitErrors gives the range without a unit when the meta has none', () => {
+    const ctx = loadLimitRegions();
+    const noUnit = { min: 0, max: 100, direction: 'above' };
+    assert.deepStrictEqual(plain(ctx.limitErrors(noUnit, makeRow({ warn: 150 }))), ['Warning must be from 0 to 100.']);
+  });
+});
+
+describe('limits: region and DOM check', () => {
+  it('the loader runs the four regions in one context, with the names from outside them defined', () => {
+    const ctx = loadLimitRegions();
+    for (const name of ['isNum', 'niceStep', 'scaleTop', 'hasKey', 'fmtV', 'limitErrors', 'throttleChips']) {
+      assert.equal(typeof ctx[name], 'function', `${name} is a function in the context`);
+    }
+  });
+
+  it('the context defines no document, window or navigator, nor any other page name (typeof is undefined)', () => {
+    const ctx = loadLimitRegions();
+    for (const name of ['document', 'window', 'navigator', 'localStorage', 'nowMs', 'S', 'LIM', 'loadLS', 'saveLS', '$']) {
+      assert.strictEqual(vm.runInContext(`typeof ${name}`, ctx), 'undefined', name);
+    }
+  });
+
+  it('the DOM check finds nothing in the limits region as it is in the page', () => {
+    assert.deepStrictEqual(domTokens(cutRegion(readPage(), 'limits pure')), []);
+  });
+
+  it('the DOM check finds nothing in the throttle region as it is in the page', () => {
+    assert.deepStrictEqual(domTokens(cutRegion(readPage(), 'throttle chips')), []);
+  });
+
+  it('the DOM check reports document in a copy of the limits region with var x = document.title added', () => {
+    assert.deepStrictEqual(domTokens(limitsRegionWith('var x = document.title;')), ['document']);
+  });
+
+  it('the DOM check keeps a // inside a string, removes a // comment, and reports the $ character', () => {
+    assert.deepStrictEqual(domTokens("var u = 'http://example.test/'; var d = document;"), ['document']);
+    assert.deepStrictEqual(domTokens("var u = 'http://example.test/'; // document"), []);
+    assert.deepStrictEqual(domTokens('var y = $(id); // window'), ['$']);
+  });
+});
+
+describe('throttle chips', () => {
+  it('a value that is not an array gives one neutral dash chip', () => {
+    const ctx = loadLimitRegions();
+    for (const value of ['nope', null, { length: 1 }]) {
+      assert.deepStrictEqual(plain(ctx.throttleChips(value, 50)), [{ alert: false, text: '-', title: '' }]);
+    }
+  });
+
+  it('an empty list gives one neutral None chip', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.throttleChips([], 50)), [{ alert: false, text: 'None', title: '' }]);
+  });
+
+  it('idle gives a neutral Idle chip', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.throttleChips(['idle'], 50)), [{ alert: false, text: 'Idle', title: '' }]);
+  });
+
+  it('sw_thermal at util 50 and at util 30 is an alert with the text Software thermal', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.throttleChips(['sw_thermal'], 50)), [{ alert: true, text: 'Software thermal', title: '' }]);
+    assert.deepStrictEqual(plain(ctx.throttleChips(['sw_thermal'], 30)), [{ alert: true, text: 'Software thermal', title: '' }]);
+  });
+
+  it('sw_thermal at util 29.9 is neutral, marked idle, with the idle flag title', () => {
+    const ctx = loadLimitRegions();
+    const chips = plain(ctx.throttleChips(['sw_thermal'], 29.9));
+    assert.deepStrictEqual(chips, [{ alert: false, text: 'Software thermal (idle)', title: ctx.IDLE_FLAG_TITLE }]);
+    assert.strictEqual(chips[0].title, ctx.IDLE_FLAG_TITLE);
+  });
+
+  it('sw_thermal with util null or x is neutral, marked load unknown', () => {
+    const ctx = loadLimitRegions();
+    for (const util of [null, 'x']) {
+      assert.deepStrictEqual(plain(ctx.throttleChips(['sw_thermal'], util)),
+        [{ alert: false, text: 'Software thermal (load unknown)', title: ctx.IDLE_FLAG_TITLE }]);
+    }
+  });
+
+  it('power_cap is never an alert, at any util', () => {
+    const ctx = loadLimitRegions();
+    for (const util of [100, 50, 30, 29.9, 0, null, 'x']) {
+      assert.deepStrictEqual(plain(ctx.throttleChips(['power_cap'], util)), [{ alert: false, text: 'Power cap', title: '' }]);
+    }
+  });
+
+  it('hw_thermal, hw_slowdown and power_brake are alerts at util 30, as sw_thermal is', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.throttleChips(['hw_thermal'], 30)), [{ alert: true, text: 'Hardware thermal', title: '' }]);
+    assert.deepStrictEqual(plain(ctx.throttleChips(['hw_slowdown'], 30)), [{ alert: true, text: 'Hardware slowdown', title: '' }]);
+    assert.deepStrictEqual(plain(ctx.throttleChips(['power_brake'], 30)), [{ alert: true, text: 'Power brake', title: '' }]);
+  });
+
+  it('an unknown name is shown as itself, also a name that only an object inherits', () => {
+    const ctx = loadLimitRegions();
+    assert.deepStrictEqual(plain(ctx.throttleChips(['made_up'], 50)), [{ alert: false, text: 'made_up', title: '' }]);
+    assert.deepStrictEqual(plain(ctx.throttleChips(['toString'], 50)), [{ alert: false, text: 'toString', title: '' }]);
   });
 });
 

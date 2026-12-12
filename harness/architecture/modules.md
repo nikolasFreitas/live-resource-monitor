@@ -124,10 +124,11 @@ normally never.
 - Tests: `HelloAndPageTest` checks some text in the file. `tests/test_policy.py` (`PagePolicyTest`) scans it for C10
   patterns and outside URLs. In `tests/test_layout_script.py`, `LayoutRegistryTest`
   compares the layout block lists with the markup, and `LayoutScriptTest` runs the layout part of the script in
-  node (`tests/layout_script_check.js`). Apart from the layout part, node runs the six chart, state and helper regions
-  and the limits region, through `tests/page_logic.test.js`, whose seven suites are `helpers`, `format interval`,
-  `state`, `bucketing`, `axes`, `line runs` and `sample lookup`. The page's syntax check and its browser checks stay
-  manual ([testing](testing.md)).
+  node (`tests/layout_script_check.js`). Apart from the layout part, node runs the six chart, state and helper regions,
+  the limits region and the throttle chips region, through `tests/page_logic.test.js`, whose 14 suites are seven for
+  the chart and state regions (`helpers`, `format interval`, `state`, `bucketing`, `axes`, `line runs` and
+  `sample lookup`) and seven (`limits: ...` and `throttle chips`) for the limits and throttle regions. The page's syntax
+  check and its browser checks stay manual ([testing](testing.md)).
 - Change it when: anything the user sees changes, or a message or sample field it uses.
 
 ## `live_resource_monitor/static/vendor/gridstack/` (bundled library)
@@ -153,8 +154,8 @@ normally never.
 
 ## `tests/test_page_logic.py` and `tests/page_logic.test.js`
 - Responsibility: runs the marked pure regions of the page script that node reads: the six chart, state and helper
-  regions and the limits region (`// ---- <name> BEGIN` to `// ---- <name> END`), in a `vm` context, with Node's
-  built-in test runner. `cutRegion` cuts a region out of the page; `plain` gives a copy of a
+  regions, the limits region and the throttle chips region (`// ---- <name> BEGIN` to `// ---- <name> END`), in a `vm`
+  context, with Node's built-in test runner. `cutRegion` cuts a region out of the page; `plain` gives a copy of a
   `vm` value that compares with a literal.
 - Public: `cutRegion(page, name)`, `plain(value)` and `readPage()` exported by the JS file; the two Python classes below.
 - Depends on: standard library only, in both files; no package file. Node.js is optional: a development aid, and the
