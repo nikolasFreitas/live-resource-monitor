@@ -19,6 +19,17 @@ A lightweight live CPU, GPU and game-network dashboard for Windows, to help find
 
 ## Run it
 
+    .\monitor.cmd
+    .\monitor.cmd --demo
+    .\monitor.cmd --port 8000 --no-browser
+
+`monitor.cmd` starts the monitor from any folder and passes every option on. In File Explorer, double-click
+`monitor.cmd`. In Command Prompt, `monitor` is enough in the project folder. The launcher needs Python 3.11 or newer.
+After Ctrl+C, Windows may ask "Terminate batch job (Y/N)?": either answer is fine, because the monitor has already
+stopped.
+
+Without the launcher, from the project folder:
+
     python -m live_resource_monitor
 
 The monitor prints its address (http://127.0.0.1:8765 by default) and opens your browser. Press Ctrl+C to stop it.
