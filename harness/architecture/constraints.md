@@ -89,7 +89,9 @@ only review protects the rule.
 - Test: `AppTest.test_stream_has_samples_diagnosis_and_nan_as_null`,
   `AppTest.test_a_failing_gpu_read_is_null_not_an_older_reading`,
   `CollectorStateTests.test_unreadable_counters_give_none_not_zero`,
-  `MetricValuesTest.test_empty_sample_gives_none_everywhere_never_zero`. Page: no test.
+  `MetricValuesTest.test_empty_sample_gives_none_everywhere_never_zero`. Page: in `tests/page_logic.test.js`, the
+  `numOrNull`, `fmt`, `fmtN`, `fmtV` and `bucketMax` null cases, `buildRuns` at a flagged null, and the
+  `throttleChips` load unknown case.
 
 ## C9. Demo mode never changes real mode or real settings
 - Rule: real-mode behaviour must not change for demo or container reasons. Without `--config PATH`, demo mode
@@ -124,7 +126,8 @@ only review protects the rule.
 - Why: bounded memory, little disk load, nothing about a session left behind.
 - Enforced: `TtlStore`, `ThresholdEngine` pruning, `save_config`, `load_config`; `ttlTrim`, `evTrim` in the page.
 - Test: `TtlStoreTests`, `EngineRetentionTest`, `SaveConfigTest`,
-  `LoadConfigTest.test_corrupt_file_gives_defaults_with_warning_and_is_not_overwritten`. Page: no test.
+  `LoadConfigTest.test_corrupt_file_gives_defaults_with_warning_and_is_not_overwritten`. Page: the `ttlTrim` and
+  `evTrim` cases in `tests/page_logic.test.js`.
 
 ## C13. Never present a guess as a cause
 - Rule: findings and info texts say "likely", "can" or "points to". A `null` metric never triggers a rule.

@@ -499,6 +499,7 @@ footer { color: var(--muted); font-size: 14px; margin-top: 8px; overflow-wrap: a
 'use strict';
 
 // ---------------------------------------------------------------- state and helpers
+// ---- state data BEGIN
 var TTL_DEFAULT_S = 3600;
 var REFRESH = [250, 500, 1000];
 var STALL_MS = 3000;
@@ -525,6 +526,7 @@ var S = {
   cursorT: null,        // shared crosshair time (ms, server time); null when there is no crosshair
   cursorSrc: null       // the chart that the pointer or keyboard is on (only it shows a tooltip)
 };
+// ---- state data END
 var THEME = { grid: '#e1e0d9', base: '#c3c2b7', muted: '#898781', crit: '#d03b3b', s1: '#2a78d6', warn: '#fab219', text: '#0b0b0b', surface: '#fcfcfb' };
 // Limits: the server's settings and events, the editor and the sound. Per-viewer choices live in localStorage.
 var LIM = {
@@ -545,6 +547,7 @@ var LAST_RENDER_MS = 0;
 
 function $(id) { return document.getElementById(id); }
 function nowMs() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+// ---- number helpers BEGIN
 function isNum(v) { return typeof v === 'number' && isFinite(v); }
 function numOrNull(v) { return isNum(v) ? v : null; }
 function fmt(v, digits) {
@@ -552,9 +555,11 @@ function fmt(v, digits) {
   return v.toFixed(digits === undefined ? 1 : digits);
 }
 function fmtN(v, digits) { return isNum(v) ? v.toFixed(digits) : '-'; }
+// ---- number helpers END
 function setText(el, text) {
   if (el && el.textContent !== text) el.textContent = text;
 }
+// ---- small helpers BEGIN
 function clampNum(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
 function pad2(n) { return n < 10 ? '0' + n : '' + n; }
 function timeLabel(t) {
@@ -562,6 +567,7 @@ function timeLabel(t) {
   return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
 }
 function tOf(s) { return s.t; }
+// ---- small helpers END
 function readVar(name) {
   var v = getComputedStyle(document.documentElement).getPropertyValue(name);
   return (v && v.trim()) || '#2a78d6';
@@ -603,6 +609,7 @@ function labelWidth(ctx, text) {
 function loadLS(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
 function saveLS(key, value) { try { window.localStorage.setItem(key, value); } catch (e) { /* not remembered */ } }
 
+// ---- chart and state BEGIN
 // First index whose key is >= t. arr must be ordered by key.
 function lowerBound(arr, t, key) {
   var lo = 0, hi = arr.length, mid;
@@ -779,6 +786,7 @@ function buildRuns(buf, nulls, n, d, gapLimit, xf, yf) {
   }
   return runs;
 }
+// ---- chart and state END
 
 // Strokes the runs (lw px) and, when fill is set, a 10% area down to the bottom edge.
 function drawRuns(ctx, runs, bottom, color, fill, lw) {
@@ -811,6 +819,7 @@ function drawRuns(ctx, runs, bottom, color, fill, lw) {
 }
 
 // ---------------------------------------------------------------- sample lookup (pure)
+// ---- sample lookup BEGIN
 // First index k of arr (sorted by .t) whose t is at or after T.
 function firstAtOrAfter(arr, T) {
   var lo = 0, hi = arr.length, mid;
@@ -882,8 +891,9 @@ function valueAtTime(T, bucketVal, arr, getV, intervalMs, bucketMs) {
   if (dVal > tol) return null;                           // nothing close enough
   return getV(arr[dL <= dR ? L : R]);
 }
+// ---- sample lookup END
 
-// ---- limits pure BEGIN (no DOM; unit-checked with node)
+// ---- limits pure BEGIN (no DOM)
 var LIM_SHORT = {
   ping_router: 'router', ping_internet: 'internet', ping_game: 'match', jitter_internet: 'jitter',
   loss_internet: 'loss', loss_game: 'loss match', up_mbps: 'upload', down_mbps: 'download', gpu_drop: 'GPU floor',
@@ -3055,7 +3065,9 @@ function connect() {
 }
 
 // ---------------------------------------------------------------- server messages
+// ---- format interval BEGIN
 function formatInterval(ms) { return ms >= 1000 ? (ms / 1000) + ' s' : ms + ' ms'; }
+// ---- format interval END
 
 function syncRefresh() {
   var box = E.refreshBtns, ms = S.intervalMs, extra, btns, i, b;
