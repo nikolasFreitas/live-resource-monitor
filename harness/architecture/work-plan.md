@@ -32,6 +32,7 @@ Work from the top. Row 1 comes first.
 | G5 | 4 | Harness | #17 Publish decision records D26 to D34 in decisions-2.md; #27 Harness check: documents; #30 Assistant setup document | G2, G3, G4 |
 | G6 | 4 | Quality | #12 Page-logic test harness (node, vm); #13 Markers for the chart and state regions; #14 Unit tests: limits and throttle regions | G4 |
 | G7 | 4 | Repo safety | #9 CI secret scan; #10 CI docker job | G3, G4 |
+| G28 | 4 | Features | #71 One command to start the monitor; #81 Windows installer: Start menu shortcut that starts the monitor | G1 |
 | G8 | 5 | Quality | #21 GridStack retirement a: the page stops using it; #23 E2E harness and launcher; #22 GridStack retirement b: server routes and vendor files | G1, G3, G4, G5, G6 |
 | G9 | 5 | Harness | #29 Harness check: forms, templates, hashed requirement files; #28 Harness check: requirements and decision records; #31 Living requirements list | G4, G5 |
 | G10 | 6 | Quality | #24 E2E scripted server; #25 E2E journeys that exist today; #26 E2E CI job (non-blocking) | G4, G8 |
@@ -42,7 +43,7 @@ Work from the top. Row 1 comes first.
 | G15 | 9 | Features | #38 Live row sort key; #39 Live row holds and freeze; #40 Live row visible set and overflow | G6, G10, G11, G13 |
 | G16 | 9 | Features | #36 Sound and Match server move into panel headers; #45 Range gesture; #46 Custom range dialog | G6, G10, G11, G14 |
 | G17 | 10 | Features | #41 Live row keys and rank storage; #42 Live row pointer drag | G11, G15 |
-| G18 | 10 | Features | #43 CPU temperature tile and chart; #71 One command to start the monitor; #47 Ping details chart | G1, G6, G11, G13, G14, G15 |
+| G18 | 10 | Features | #43 CPU temperature tile and chart; #47 Ping details chart | G1, G6, G11, G13, G14, G15 |
 | G19 | 10 | Quality | #49 E2E live row: sort, tag, hold; #15 app.py test gaps (coverage run first); #16 netmon pinger loop test | G1, G10, G13, G15 |
 | G20 | 10 | Quality | #52 E2E charts and range | G8, G10, G14, G16 |
 | G21 | 11 | Quality | #48 E2E shell journeys; #50 E2E live row: drag and keyboard rank; #51 E2E live row: overflow and wrap | G8, G10, G11, G14, G15, G16, G17, G18, G19 |
@@ -86,7 +87,7 @@ table above says what each group holds.
 
 ```mermaid
 flowchart LR
-  G1 --> G2 & G3 & G27
+  G1 --> G2 & G3 & G27 & G28
   G2 --> G5
   G3 --> G4
   G4 --> G5 & G6 & G7
@@ -112,7 +113,7 @@ flowchart LR
   classDef harn fill:#e3d3fa,stroke:#6b35b8,color:#000
   class G1,G3,G4,G7,G22,G23,G26,G27 repo
   class G6,G8,G10,G19,G20,G21 qual
-  class G11,G13,G14,G15,G16,G17,G18 feat
+  class G11,G13,G14,G15,G16,G17,G18,G28 feat
   class G2,G5,G9,G12,G24,G25 harn
 ```
 
