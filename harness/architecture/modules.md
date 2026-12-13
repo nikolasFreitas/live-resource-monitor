@@ -138,6 +138,16 @@ normally never.
 - Tests: `VendorFilesTest` in `tests/test_vendor.py` (hashes, exact file list).
 - Change it: only to update the library ([recipe](change-guide.md#recipe-update-the-bundled-library)).
 
+## `monitor.cmd`
+- Responsibility: starts the package from any folder and passes every option on, with no logic or option of its
+  own. It runs `py -3` when `py` is on PATH, otherwise `python`, with `-P`.
+- Depends on: an installed Python 3.11 or newer. It puts the project folder first in `PYTHONPATH`, leaves no empty
+  entry there, and stops `cmd` from running commands from the current folder. Windows only.
+- Tests: `tests/test_launcher.py`, skipped off Windows. One test starts the demo server on a free port and stops it;
+  the others use `--help` or an unknown option.
+- Change it when: the way Python is found or the package is started changes. Keep it free of `goto`, labels and
+  parenthesised blocks, so that LF line endings work.
+
 ## `tools/find_game_server.py`
 - Responsibility: optional, separate script. From an administrator terminal it captures IPv4 traffic, uses only
   the IPv4 and UDP header fields (no payload is kept) and reports the address the game process's UDP ports

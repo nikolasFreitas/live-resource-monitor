@@ -38,6 +38,7 @@ Each module in `[[tool.mypy.overrides]]` in `pyproject.toml` has a comment that 
 | `tests/test_find_game_server.py` | Finder logic | Process list, an own UDP socket, local address lookup, runs the script without capture | `LiveWin32Tests`, `CaptureTests` and the not-elevated test skipped |
 | `tests/test_architecture.py` | Each module has a layer; imports follow [code structure](code-structure.md) | Reads source files | All runs |
 | `tests/test_policy.py` | Imports, environment reads, page rules (C1, C10) | Reads source and page files | All runs |
+| `tests/test_launcher.py` | `monitor.cmd`: options passed on, exit codes, which Python it starts, the import path it sets, same-named files in the current folder not run, no variables left in the caller's window, the demo server answers, LF and CRLF copies, a folder path with a space, `&` and parentheses | Runs `monitor.cmd` and copies of it with `--help` or an unknown option, from temporary folders; one test starts the demo server on a free port (never 8765) and stops its process tree | Whole module skipped |
 
 - A test that needs Windows is skipped elsewhere with a reason that starts `needs Windows:`. The reason for
   `LayoutScriptTest` is `needs node`. Do not skip or loosen a test because it fails.
@@ -79,8 +80,8 @@ docker run --rm live-resource-monitor python -m pytest tests -p no:cacheprovider
 docker run --rm live-resource-monitor python -m pytest tests -rs -p no:cacheprovider
 ```
 The runs must end with no failures or errors. Skips are expected; `-rs` shows each reason. The Linux run
-never replaces the Windows run: CPU maths, the `netmon` logic and the Windows queries are not checked there. The
-image has no Node.js, so `LayoutScriptTest` and `PageLogicTest` are skipped in it too.
+never replaces the Windows run: CPU maths, the `netmon` logic, the Windows queries and `monitor.cmd` are not
+checked there. The image has no Node.js, so `LayoutScriptTest` and `PageLogicTest` are skipped in it too.
 
 To check the health check and a clean stop without publishing a port:
 ```powershell
@@ -195,6 +196,8 @@ The rules and their limits are in [developer tools](devtools.md).
   arrive as parsed, in both directions, is unknown; so is anti-cheat reaction. The firewall note it prints is
   also unconfirmed.
 - **A real console Ctrl+C.** Only a simulated interrupt was tried.
+- **`monitor.cmd` started by double-click**, and the "Terminate batch job (Y/N)?" prompt after Ctrl+C. No test
+  can do either; they must be checked by hand.
 - A GPU driver call that truly hangs (only simulated).
 
 Do not report these as working. If you verify one, update this list.
