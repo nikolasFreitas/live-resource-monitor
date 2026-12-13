@@ -148,6 +148,14 @@ normally never.
 - Change it when: the way Python is found or the package is started changes. Keep it free of `goto`, labels and
   parenthesised blocks, so that LF line endings work.
 
+## `install.cmd`
+- Responsibility: makes or removes the shortcut that starts `monitor.cmd` in the Start menu, and on the Desktop with
+  `/desktop`; `/?` shows the options. Per user, no administrator rights; it installs nothing and changes no setting.
+- Depends on: `monitor.cmd`, Windows PowerShell and the WScript.Shell object. Windows only.
+- Tests: `tests/test_installer.py` runs copies whose Start menu and Desktop lookups point at temporary folders.
+  `tests/test_installer_e2e.py` runs the real file only on the GitHub-hosted Windows runner.
+- Change it when: an option, a shortcut location or an exit code changes.
+
 ## `tools/find_game_server.py`
 - Responsibility: optional, separate script. From an administrator terminal it captures IPv4 traffic, uses only
   the IPv4 and UDP header fields (no payload is kept) and reports the address the game process's UDP ports

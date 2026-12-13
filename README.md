@@ -42,6 +42,17 @@ The monitor prints its address (http://127.0.0.1:8765 by default) and opens your
 - `--demo`: show made-up data and send no pings.
 - `--bind ADDRESS`: address to listen on (default 127.0.0.1). `0.0.0.0` is accepted only together with `--demo`.
 
+### Install a shortcut
+
+Run `install.cmd` once in the project folder to add a Start menu shortcut for the monitor. `install.cmd /desktop`
+also adds one on the Desktop, and `install.cmd /remove` removes them. The shortcuts start `monitor.cmd` in this
+folder, so keep the folder where it is. The installer needs Python 3.11 or newer. It needs no administrator rights
+and installs nothing else. `install.cmd /?` shows the options. The shortcut opens a console window that shows the
+monitor. As with `monitor.cmd`, the monitor opens your browser. Closing that window stops the monitor. If the
+folder path has a character that Windows cannot store in a shortcut, the installer exits with code 1 and writes
+nothing: move the folder and run the installer again. If one shortcut cannot be written or removed after another
+one was, the installer names the one that failed, lists those it already made or removed, and exits with code 1.
+
 ## Docker: demo and tests only
 
 A Linux container cannot read the CPU, memory, GPU, Wi-Fi or router of the Windows PC that runs it, so Docker cannot monitor your PC. The image has two jobs: show the dashboard with made-up data, and run the tests. Real monitoring is the normal Windows command above.
