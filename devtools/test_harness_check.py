@@ -1,8 +1,9 @@
 """Tests for devtools/harness_check.py. Standard library only; run with unittest or pytest.
 
 Most rule tests call a rule with plain values: the text, the facts about each path (from listing_of, a fake project
-listing made of plain entries) and the heading anchors. The end-to-end tests and the Tree tests use small folder trees
-in a temporary folder, passed as --root. Two tests read a real file: the line-limit bullet of index.md and the
+listing made of plain entries) and the heading anchors. The FixtureCase classes (SetTests, TreeTests, CommandLineTests,
+EndToEndRuleTests, SpecFormTests, PullRequestTemplateTests, HashedRequirementTests) use small folder trees in a temporary
+folder, passed as --root. Two tests read a real file: the line-limit bullet of index.md and the
 script's own source (imports). No test runs the check on the project: CI's Harness check step does. No test
 uses the network: a link test makes every network call fail. Fixture text holds no ticket id and no decision-log word;
 the tests build those from the constants below.
@@ -521,6 +522,231 @@ class AssistantFileTests(unittest.TestCase):
         self.assertEqual(self.judge(None, "@AGENTS.md\r\n"), [])
 
 
+SPEC = hc.SPEC_FORM
+PR = hc.PR_TEMPLATE
+REQS = "requirements-mcp.txt"
+HASH_A = "a" * 64
+HASH_B = "b" * 64
+
+
+def spec_form(values: Sequence[str]) -> str:
+    """An issue form with one textarea per value; each value is an id line, written as GitHub's form syntax writes it."""
+    lines = ["name: Spec", "description: The spec", "body:"]
+    for value in values:
+        lines += ["  - type: textarea", f"    id: {value}", "    attributes:", "      label: Field"]
+    return "\n".join(lines) + "\n"
+
+
+def id_line(text: str, value: str) -> int:
+    """The line number of the id line that holds `value`."""
+    return text.split("\n").index(f"    id: {value}") + 1
+
+
+def pr_template(lines: Sequence[str]) -> str:
+    """A pull request template: a heading, the given lines, then a line of other text."""
+    return "## Summary\n\n" + "".join(f"{line}\n" for line in lines) + "\nNotes.\n"
+
+
+def without(values: Sequence[str], value: str) -> list[str]:
+    """The values with `value` removed."""
+    return [item for item in values if item != value]
+
+
+class SpecFormTests(FixtureCase):
+    """Rule F: the spec form's id values are the 13 spec fields, in order. The rule judges text; check_root reads the file."""
+
+    def test_the_form_file_and_its_values_are_the_spec_fields(self) -> None:
+        self.assertEqual(hc.SPEC_FORM, ".github/ISSUE_TEMPLATE/spec.yml")
+        self.assertEqual(
+            hc.SPEC_FORM_IDS,
+            (
+                "context", "scope", "behaviour", "acceptance", "tests", "documents", "dependencies", "edge_cases",
+                "constraints", "requirements", "privacy", "verification", "decisions",
+            ),
+        )
+
+    def test_a_good_form_passes(self) -> None:
+        self.assertEqual(hc.rule_f(SPEC, spec_form(hc.SPEC_FORM_IDS)), [])
+        self.assertEqual(self.check({SPEC: spec_form(hc.SPEC_FORM_IDS)}), [])
+
+    def test_no_form_passes(self) -> None:
+        self.assertEqual(self.check(), [])
+
+    def test_a_missing_value_fails_and_names_the_file_and_the_value(self) -> None:
+        text = spec_form(without(hc.SPEC_FORM_IDS, "tests"))
+        self.build({SPEC: text})
+        found = hc.check_root(self.root)
+        self.assertEqual(codes(found), [(SPEC, id_line(text, "documents"), "F")])
+        self.assertIn("tests", found[0][3])
+
+    def test_an_extra_value_fails_and_names_it(self) -> None:
+        text = spec_form([*hc.SPEC_FORM_IDS, "extra"])
+        self.build({SPEC: text})
+        found = hc.check_root(self.root)
+        self.assertEqual(codes(found), [(SPEC, id_line(text, "extra"), "F")])
+        self.assertIn("extra", found[0][3])
+
+    def test_a_reordered_list_fails_at_the_first_value_out_of_place(self) -> None:
+        text = spec_form(["scope", "context", *hc.SPEC_FORM_IDS[2:]])
+        self.build({SPEC: text})
+        found = hc.check_root(self.root)
+        self.assertEqual(codes(found), [(SPEC, id_line(text, "scope"), "F")])
+        self.assertIn("context", found[0][3])
+
+    def test_an_empty_form_fails_on_line_1(self) -> None:
+        self.assertEqual(hc.rule_f(SPEC, ""), [(SPEC, 1, "F", "no id: line")])
+        self.assertEqual(self.check({SPEC: ""}), [(SPEC, 1, "F")])
+
+    def test_a_form_with_no_id_line_fails(self) -> None:
+        self.assertEqual(self.check({SPEC: "name: Spec\nbody:\n"}), [(SPEC, 1, "F")])
+
+    def test_quotes_and_spaces_around_a_value_are_removed(self) -> None:
+        lines = [f"id: '{value}'" if index % 2 else f'  id:  "{value}"  ' for index, value in enumerate(hc.SPEC_FORM_IDS)]
+        self.assertEqual(hc.rule_f(SPEC, "\n".join(lines) + "\n"), [])
+
+    def test_a_form_that_is_not_utf8_fails_on_line_1(self) -> None:
+        self.build({SPEC: "x\n"})
+        (self.root / SPEC).write_bytes(b"\xff\xfe\n")
+        self.assertEqual(codes(hc.check_root(self.root)), [(SPEC, 1, "F")])
+
+    def test_crlf_and_a_byte_order_mark_give_the_same_result_as_lf(self) -> None:
+        text = spec_form(without(hc.SPEC_FORM_IDS, "tests"))
+        self.build({SPEC: text})
+        lf = codes(hc.check_root(self.root))
+        self.build({SPEC: "\ufeff" + text.replace("\n", "\r\n")})
+        self.assertEqual(codes(hc.check_root(self.root)), lf)
+        self.assertEqual(lf, [(SPEC, id_line(text, "documents"), "F")])
+        self.build({SPEC: "\ufeff" + spec_form(hc.SPEC_FORM_IDS).replace("\n", "\r\n")})
+        self.assertEqual(hc.check_root(self.root), [])
+
+
+class PullRequestTemplateTests(FixtureCase):
+    """Rule G: the pull request template has the five reviewer lines, each one line after the spaces at its ends go."""
+
+    def test_the_file_and_the_five_lines_are_the_owner_approved_text(self) -> None:
+        self.assertEqual(hc.PR_TEMPLATE, ".github/pull_request_template.md")
+        self.assertEqual(
+            hc.PR_TEMPLATE_LINES,
+            (
+                "Spec: #<issue number>. Requirement ids this change touches: <ids, or none>.",
+                "- [ ] Each test the spec names exists and passes.",
+                "- [ ] Each id the spec names is in the requirements list or the decision records.",
+                "- [ ] Each document the spec names is changed in this pull request.",
+                "- [ ] What was not verified is stated below.",
+            ),
+        )
+
+    def test_a_good_template_passes_with_extra_lines_and_spaces_around_each_line(self) -> None:
+        text = pr_template([f"  {line}  " for line in hc.PR_TEMPLATE_LINES])
+        self.assertEqual(hc.rule_g(PR, text), [])
+        self.assertEqual(self.check({PR: text}), [])
+
+    def test_a_missing_line_fails_and_names_the_line(self) -> None:
+        self.build({PR: pr_template(without(hc.PR_TEMPLATE_LINES, hc.PR_TEMPLATE_LINES[1]))})
+        found = hc.check_root(self.root)
+        self.assertEqual(codes(found), [(PR, 1, "G")])
+        self.assertIn(hc.PR_TEMPLATE_LINES[1], found[0][3])
+
+    def test_a_ticked_checkbox_is_not_the_line(self) -> None:
+        lines = list(hc.PR_TEMPLATE_LINES)
+        lines[1] = lines[1].replace("[ ]", "[x]")
+        self.assertEqual(codes(hc.rule_g(PR, pr_template(lines))), [(PR, 1, "G")])
+
+    def test_no_template_passes(self) -> None:
+        self.assertEqual(self.check(), [])
+
+    def test_an_empty_template_fails_once_for_each_line(self) -> None:
+        self.assertEqual(self.check({PR: ""}), [(PR, 1, "G")] * len(hc.PR_TEMPLATE_LINES))
+
+    def test_a_template_that_is_not_utf8_fails_on_line_1(self) -> None:
+        self.build({PR: "x\n"})
+        (self.root / PR).write_bytes(b"\xff\xfe\n")
+        self.assertEqual(codes(hc.check_root(self.root)), [(PR, 1, "G")])
+
+    def test_crlf_and_a_byte_order_mark_give_the_same_result_as_lf(self) -> None:
+        good = pr_template([f"  {line}  " for line in hc.PR_TEMPLATE_LINES])
+        self.build({PR: "\ufeff" + good.replace("\n", "\r\n")})
+        self.assertEqual(hc.check_root(self.root), [])
+        missing = pr_template(without(hc.PR_TEMPLATE_LINES, hc.PR_TEMPLATE_LINES[1]))
+        self.build({PR: missing})
+        lf = hc.check_root(self.root)
+        self.assertEqual(codes(lf), [(PR, 1, "G")])
+        self.build({PR: "\ufeff" + missing.replace("\n", "\r\n")})
+        self.assertEqual(hc.check_root(self.root), lf)
+
+
+class HashedRequirementTests(FixtureCase):
+    """Rule H: each requirement of requirements-mcp.txt and requirements-e2e.txt has == and a sha256 hash. The rule judges
+    text; check_root reads the files."""
+
+    def test_only_the_two_hashed_files_are_read(self) -> None:
+        self.assertEqual(hc.HASHED_REQUIREMENT_FILES, ("requirements-mcp.txt", "requirements-e2e.txt"))
+
+    def test_a_requirement_continued_over_lines_with_two_hashes_passes(self) -> None:
+        text = f"name==1.0 \\\n    --hash=sha256:{HASH_A} \\\n    --hash=sha256:{HASH_B}\n"
+        self.assertEqual(hc.rule_h(REQS, text), [])
+        self.assertEqual(self.check({REQS: text}), [])
+
+    def test_a_requirement_with_no_hash_fails_and_is_named(self) -> None:
+        found = hc.rule_h(REQS, f"solo==2.0\nother==1.0 --hash=sha256:{HASH_A}\n")
+        self.assertEqual(codes(found), [(REQS, 1, "H")])
+        self.assertIn("solo==2.0", found[0][3])
+
+    def test_a_requirement_with_no_double_equals_fails(self) -> None:
+        found = hc.rule_h(REQS, f"loose>=1.0 --hash=sha256:{HASH_A}\n")
+        self.assertEqual(codes(found), [(REQS, 1, "H")])
+        self.assertIn("==", found[0][3])
+
+    def test_a_requirement_whose_only_hash_is_sha512_fails(self) -> None:
+        found = hc.rule_h(REQS, f"name==1.0 --hash=sha512:{'c' * 128}\n")
+        self.assertEqual(codes(found), [(REQS, 1, "H")])
+        self.assertIn("sha256", found[0][3])
+
+    def test_blank_comment_and_option_lines_are_skipped(self) -> None:
+        text = "\n   \n# a comment\n-r other-file.txt\n-c constraints.txt\n-e .\n--index-url mirror\n"
+        self.assertEqual(hc.rule_h(REQS, text), [])
+        self.assertEqual(self.check({REQS: text}), [])
+
+    def test_a_dev_requirements_file_without_hashes_is_not_read(self) -> None:
+        self.assertEqual(self.check({"requirements-dev.txt": "name==1.0\n"}), [])
+
+    def test_no_hashed_file_passes_and_an_empty_one_passes(self) -> None:
+        self.assertEqual(self.check(), [])
+        self.assertEqual(self.check({REQS: ""}), [])
+
+    def test_crlf_and_a_byte_order_mark_give_the_same_result_as_lf(self) -> None:
+        text = f"# pinned\nname==1.0 \\\n    --hash=sha256:{HASH_A}\nsolo==2.0\n"
+        lf = self.check({REQS: text})
+        self.assertEqual(lf, [(REQS, 4, "H")])
+        self.assertEqual(self.check({REQS: "\ufeff" + text.replace("\n", "\r\n")}), lf)
+        good = f"name==1.0 \\\r\n    --hash=sha256:{HASH_A}\r\n"
+        self.assertEqual(self.check({REQS: "\ufeff" + good}), [])
+
+    def test_a_hash_on_its_own_line_leaves_the_requirement_above_without_one(self) -> None:
+        self.assertEqual(self.check({REQS: f"name==1.0\n--hash=sha256:{HASH_A}\n"}), [(REQS, 1, "H")])
+
+    def test_a_backslash_on_the_last_line_joins_nothing(self) -> None:
+        self.assertEqual(self.check({REQS: f"name==1.0 --hash=sha256:{HASH_A} \\\n"}), [])
+        self.assertEqual(self.check({REQS: f"other==2.0 --hash=sha256:{HASH_A}\nname==1.0 \\\n"}), [(REQS, 2, "H")])
+
+    def test_a_failing_requirement_is_reported_at_its_first_physical_line(self) -> None:
+        self.assertEqual(self.check({REQS: f"\n\nname==1.0 \\\n    --hash=sha512:{'c' * 128}\n"}), [(REQS, 3, "H")])
+
+    def test_a_hashed_file_that_is_not_utf8_fails_on_line_1(self) -> None:
+        self.build({REQS: "x\n"})
+        (self.root / REQS).write_bytes(b"\xff\xfe\n")
+        self.assertEqual(codes(hc.check_root(self.root)), [(REQS, 1, "H")])
+
+    def test_a_comment_line_ending_in_a_backslash_does_not_join_the_next_line(self) -> None:
+        text = "# pinned \\\nname==1.0\n"
+        self.assertEqual(codes(hc.rule_h(REQS, text)), [(REQS, 2, "H")])
+        self.assertEqual(self.check({REQS: text}), [(REQS, 2, "H")])
+
+    def test_a_hash_in_a_trailing_comment_does_not_count(self) -> None:
+        self.assertEqual(codes(hc.rule_h(REQS, f"name==1.0  # --hash=sha256:{HASH_A}\n")), [(REQS, 1, "H")])
+        self.assertEqual(hc.rule_h(REQS, f"name==1.0 --hash=sha256:{HASH_A}  # pinned\n"), [])
+
+
 class EndToEndRuleTests(FixtureCase):
     """Each rule through check_root on a folder tree. A clean tree gives no finding; one planted fault gives exactly one,
     at its file, line and rule letter. Each rule has a case here, so dropping its call from check_root fails a test.
@@ -566,6 +792,16 @@ class EndToEndRuleTests(FixtureCase):
             self.check({OBJECTIVES: text, "AGENTS.md": "x\n" * 16}),
             [("AGENTS.md", 16, "E"), (OBJECTIVES, 3, "C"), (OBJECTIVES, 5, "B")],
         )
+
+    def test_rule_f_a_spec_form_missing_a_value_is_one_finding(self) -> None:
+        text = spec_form(without(hc.SPEC_FORM_IDS, "tests"))
+        self.assertEqual(self.check({SPEC: text}), [(SPEC, id_line(text, "documents"), "F")])
+
+    def test_rule_g_a_template_missing_a_line_is_one_finding(self) -> None:
+        self.assertEqual(self.check({PR: pr_template(hc.PR_TEMPLATE_LINES[:-1])}), [(PR, 1, "G")])
+
+    def test_rule_h_a_requirement_without_a_hash_is_one_finding(self) -> None:
+        self.assertEqual(self.check({"requirements-e2e.txt": "name==1.0\n"}), [("requirements-e2e.txt", 1, "H")])
 
 
 class CommandLineTests(FixtureCase):

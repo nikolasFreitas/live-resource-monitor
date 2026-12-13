@@ -3,15 +3,17 @@
 Standard library only. It reads files under the project root and nothing else: no network, no subprocess, no socket.
 Run from the project root as `python devtools/harness_check.py`; `--root FOLDER` checks another folder (the tests do).
 Rules: A line limits and the document map, B internal ids, C backticked paths, D links and anchors, E AGENTS.md and
-CLAUDE.md. A finding prints `<file>:<line>: <rule> <reason>`; exit 0 when there is none, 1 otherwise. The rules are in
-devtools.md.
+CLAUDE.md, F the spec form, G the pull request template, H the hashed requirement files. A finding prints
+`<file>:<line>: <rule> <reason>`; exit 0 when there is none, 1 otherwise. The rules are in devtools.md.
 
 The rules are pure: each takes text, and facts or anchors that the caller collected. check_root reads the documents
-and looks up each path they name; Tree is the one class that reads the disk.
+and looks up each path they name, and check_text_files reads the spec form, the pull request template and the hashed
+requirement files; Tree is the one class that reads the disk.
 """
 
 import argparse
 import fnmatch
+import itertools
 import os
 import posixpath
 import re
@@ -50,6 +52,22 @@ REFERENCE_DEFINITION = re.compile(r"^ {0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 HEADING = re.compile(r"#{1,6}(?=\s|$)(.*)")
 CLOSING_HASHES = re.compile(r"\s+#+\s*$")
+SPEC_FORM = ".github/ISSUE_TEMPLATE/spec.yml"
+SPEC_FORM_IDS = (
+    "context", "scope", "behaviour", "acceptance", "tests", "documents", "dependencies", "edge_cases", "constraints",
+    "requirements", "privacy", "verification", "decisions",
+)
+PR_TEMPLATE = ".github/pull_request_template.md"
+PR_TEMPLATE_LINES = (
+    "Spec: #<issue number>. Requirement ids this change touches: <ids, or none>.",
+    "- [ ] Each test the spec names exists and passes.",
+    "- [ ] Each id the spec names is in the requirements list or the decision records.",
+    "- [ ] Each document the spec names is changed in this pull request.",
+    "- [ ] What was not verified is stated below.",
+)
+HASHED_REQUIREMENT_FILES = ("requirements-mcp.txt", "requirements-e2e.txt")
+HASH_OPTION = "--hash=sha256:"
+REQUIREMENT_COMMENT = re.compile(r"(^|\s+)#.*$")
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # What the rules receive. Plain values only.
@@ -327,6 +345,87 @@ def rule_e(agents: str | None, claude: str | None, facts: Facts) -> list[Finding
 
 
 # --------------------------------------------------------------------------------------------------------------------
+# Rules F, G and H: pure functions on text. check_text_files, in the reading part below, reads each file through Tree.
+
+
+def form_ids(text: str) -> list[tuple[int, str]]:
+    """(line, value) of each line whose stripped text starts with `id:`, in file order. A value has its spaces and
+    quotes removed."""
+    found: list[tuple[int, str]] = []
+    for number, line in enumerate(split_lines(text), start=1):
+        stripped = line.strip()
+        if stripped.startswith("id:"):
+            found.append((number, "".join(ch for ch in stripped.removeprefix("id:") if ch not in " '\"")))
+    return found
+
+
+def rule_f(rel: str, text: str) -> list[Finding]:
+    """Rule F: the spec form's id values are the spec fields, in order. An empty form, or one with no id line, is a
+    finding on line 1. Otherwise the finding sits on the first value out of place, or on line 1 when a value is missing
+    at the end."""
+    found = form_ids(text)
+    values = [value for _, value in found]
+    if values == list(SPEC_FORM_IDS):
+        return []
+    if not values:
+        return [(rel, 1, "F", "no id: line")]
+    position = next(
+        index for index, (got, want) in enumerate(itertools.zip_longest(values, SPEC_FORM_IDS)) if got != want
+    )
+    count = len(SPEC_FORM_IDS)
+    if position >= len(values):
+        return [(rel, 1, "F", f"missing {SPEC_FORM_IDS[position]} at position {position + 1}")]
+    line = found[position][0]
+    if position >= count:
+        return [(rel, line, "F", f"extra {values[position]} at position {position + 1}, expected {count} values")]
+    return [(rel, line, "F", f"position {position + 1} is {values[position]}, expected {SPEC_FORM_IDS[position]}")]
+
+
+def rule_g(rel: str, text: str) -> list[Finding]:
+    """Rule G: each line of PR_TEMPLATE_LINES is one line of the template, after the spaces at both ends of the
+    template's line are removed. Each missing line is a finding on line 1, so an empty template gives one per line."""
+    present = {line.strip(" ") for line in split_lines(text)}
+    return [(rel, 1, "G", f'missing the line "{line}"') for line in PR_TEMPLATE_LINES if line not in present]
+
+
+def logical_requirements(lines: Sequence[str]) -> list[tuple[int, str]]:
+    """(first physical line, text) of each requirement after the joins. A line that ends in a backslash, after its
+    trailing spaces are removed, joins the next line: the backslash and the next line's leading spaces are removed. A
+    line whose stripped text starts with # never joins, even when it ends in a backslash; as pip reads the file, a
+    comment line that follows a joined line ends that line. A backslash on the last line joins nothing."""
+    joined: list[tuple[int, str]] = []
+    parts: list[str] = []
+    start = 1
+    for number, line in enumerate(lines, start=1):
+        if not parts:
+            start = number
+        body = line.rstrip(" ")
+        continued = body.endswith("\\") and not line.strip().startswith("#")
+        parts.append((body[:-1] if continued else body).lstrip(" "))
+        if not continued:
+            joined.append((start, "".join(parts).strip()))
+            parts = []
+    if parts:
+        joined.append((start, "".join(parts).strip()))
+    return joined
+
+
+def rule_h(rel: str, text: str) -> list[Finding]:
+    """Rule H: each requirement of a hashed requirement file has == and a --hash=sha256: option. As pip reads the file, a
+    trailing comment (a # at the start or after spaces, to the end) is removed first. A joined line that is then blank,
+    or starts with # or -, is skipped, so a -r or -c line names no file that is read."""
+    found: list[Finding] = []
+    for number, joined in logical_requirements(split_lines(text)):
+        requirement = REQUIREMENT_COMMENT.sub("", joined).strip()
+        if not requirement or requirement.startswith(("#", "-")):
+            continue
+        missing = [part for part in ("==", HASH_OPTION) if part not in requirement]
+        if missing:
+            found.append((rel, number, "H", f"{requirement.split()[0]}: no {' and no '.join(missing)}"))
+    return found
+
+
+# --------------------------------------------------------------------------------------------------------------------
 # Reading the project. Tree is the one class that reads the disk; the functions here look names up with a listing.
 
 
@@ -421,9 +520,35 @@ def read_document(tree: Tree, rel: str) -> tuple[str | None, list[Finding]]:
     return text, []
 
 
+def read_rule_file(tree: Tree, rel: str, rule: str) -> tuple[str | None, list[Finding]]:
+    """The text of a file that rule F, G or H reads: None when the file is absent, so the rule passes. A file that is not
+    UTF-8 is a finding of that rule on line 1, as rule A reports a document."""
+    try:
+        return tree.read(rel), []
+    except UnicodeDecodeError:
+        return None, [(rel, 1, rule, "not UTF-8")]
+
+
+def check_text_files(tree: Tree) -> list[Finding]:
+    """Rules F, G and H: the spec form, the pull request template and each hashed requirement file, read through tree."""
+    checks: list[tuple[str, str, Callable[[str, str], list[Finding]]]] = [
+        (SPEC_FORM, "F", rule_f),
+        (PR_TEMPLATE, "G", rule_g),
+        *((name, "H", rule_h) for name in HASHED_REQUIREMENT_FILES),
+    ]
+    found: list[Finding] = []
+    for rel, rule, judge in checks:
+        text, problems = read_rule_file(tree, rel, rule)
+        found += problems
+        if text is not None:
+            found += judge(rel, text)
+    return found
+
+
 def check_root(root: Path) -> list[Finding]:
     """Every rule over the project folder `root`, sorted by file, line and rule letter. Reads the documents, looks up
-    each path they name, then gives the rules plain values."""
+    each path they name, then gives the rules plain values. It also runs rules F to H through check_text_files, which
+    reads the spec form, the pull request template and the hashed requirement files."""
     tree = Tree(root)
     index_text, found = read_document(tree, INDEX_DOCUMENT)
     texts: dict[str, str] = {}
@@ -449,6 +574,7 @@ def check_root(root: Path) -> list[Finding]:
         found += rule_a(rel, text) + rule_b(rel, text) + rule_c(rel, text, facts)
         found += rule_d(rel, text, facts, anchors)
     found += rule_e(texts.get(AGENTS), texts.get(CLAUDE), facts)
+    found += check_text_files(tree)
     return sorted(found, key=lambda item: (item[0], item[1], item[2]))
 
 
