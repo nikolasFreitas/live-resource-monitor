@@ -14,7 +14,8 @@ node --test tests/page_logic.test.js   # the chart, state and helper regions, th
 Where a ticket shows a `python -m unittest` command, run the pytest equivalent (`python -m pytest <folder or file>`,
 `-k <name>` for one class), because the unittest command misses plain pytest functions.
 Windows is the full run. On a Windows PC with `nvml.dll` and Node.js, from a terminal that is not elevated,
-nothing should be skipped. On a GitHub-hosted Windows runner `test_router_answers_icmp` is also skipped (see below).
+nothing should be skipped, except `tests/test_installer_e2e.py`, which runs only on the GitHub-hosted runner.
+On a GitHub-hosted Windows runner `test_router_answers_icmp` is also skipped (see below).
 
 ```powershell
 .venv\Scripts\pre-commit run --all-files --hook-stage pre-push
@@ -39,6 +40,8 @@ Each module in `[[tool.mypy.overrides]]` in `pyproject.toml` has a comment that 
 | `tests/test_architecture.py` | Each module has a layer; imports follow [code structure](code-structure.md) | Reads source files | All runs |
 | `tests/test_policy.py` | Imports, environment reads, page rules (C1, C10) | Reads source and page files | All runs |
 | `tests/test_launcher.py` | `monitor.cmd`: options passed on, exit codes, which Python it starts, the import path it sets, same-named files in the current folder not run, no variables left in the caller's window, the demo server answers, LF and CRLF copies, a folder path with a space, `&` and parentheses | Runs `monitor.cmd` and copies of it with `--help` or an unknown option, from temporary folders; one test starts the demo server on a free port (never 8765) and stops its process tree | Whole module skipped |
+| `tests/test_installer.py` | `install.cmd`: create, replace and remove, default, `/desktop` and `/remove` runs, a partial result, `/?`, options and exit codes, the Python check, LF and CRLF copies, a folder path with a space, `&` and parentheses, a character the code page cannot store, a moved copy, a project at a drive root (`LRM_HOME` set to a drive root in the copy), command files in the current folder not run, forbidden words, the guard and the runner gate | Copies of `install.cmd` run with `/dir` or with no folder option; in each copy the Start menu and Desktop lookups are replaced by temporary folders, which stay empty unless the test uses them; the real file is refused. Starts Windows PowerShell and reads shortcuts back; never starts `monitor.cmd` | Whole module skipped |
+| `tests/test_installer_e2e.py` | The real `install.cmd`: the Start menu shortcut, `/desktop`, replace, `/remove`, the shortcut starts the monitor, a project at a drive root | Writes the runner user's real Start menu and Desktop and removes what it made, starts the monitor on 8765 and stops it, uses `subst`; runs only when `RUNNER_ENVIRONMENT=github-hosted` and `LRM_REAL_SHELL_FOLDERS=1`, which CI sets on `windows-latest` | Whole module skipped (`needs Windows:`); on Windows it skips too, except on the GitHub-hosted runner |
 
 - A test that needs Windows is skipped elsewhere with a reason that starts `needs Windows:`. The reason for
   `LayoutScriptTest` is `needs node`. Do not skip or loosen a test because it fails.
@@ -79,9 +82,9 @@ docker build -t live-resource-monitor .
 docker run --rm live-resource-monitor python -m pytest tests -p no:cacheprovider
 docker run --rm live-resource-monitor python -m pytest tests -rs -p no:cacheprovider
 ```
-The runs must end with no failures or errors. Skips are expected; `-rs` shows each reason. The Linux run
-never replaces the Windows run: CPU maths, the `netmon` logic, the Windows queries and `monitor.cmd` are not
-checked there. The image has no Node.js, so `LayoutScriptTest` and `PageLogicTest` are skipped in it too.
+The runs must end with no failures or errors. Skips are expected; `-rs` shows each reason. The Linux run never replaces
+the Windows run: CPU maths, the `netmon` logic, the Windows queries, `monitor.cmd` and `install.cmd` are not checked
+there. The image has no Node.js, so `LayoutScriptTest` and `PageLogicTest` are skipped in it too.
 
 To check the health check and a clean stop without publishing a port:
 ```powershell
@@ -189,6 +192,8 @@ The rules and their limits are in [developer tools](devtools.md).
 - Running the real monitor without `--config` uses the user's `thresholds.json`: editing limits in that page
   changes it. Pass `--config` with a temporary path.
 - Never run the finder's capture or elevate on the user's behalf.
+- Run `install.cmd` only with `/dir` and a temporary folder, unless the user asks for the real shortcuts. Never set
+  `LRM_REAL_SHELL_FOLDERS` on a PC.
 - Set `PYTHONDONTWRITEBYTECODE=1` if the folder should stay free of `__pycache__`.
 
 ## Never verified
@@ -198,6 +203,10 @@ The rules and their limits are in [developer tools](devtools.md).
 - **A real console Ctrl+C.** Only a simulated interrupt was tried.
 - **`monitor.cmd` started by double-click**, and the "Terminate batch job (Y/N)?" prompt after Ctrl+C. No test
   can do either; they must be checked by hand.
+- **Closing the shortcut's console window, and a click on a shortcut in a user's own Start menu or Desktop.**
+  `tests/test_installer_e2e.py` makes, starts and removes the real shortcuts only on the GitHub-hosted runner, where
+  it starts the shortcut with `Start-Process` and stops the monitor by its process ids; on a PC these must be checked
+  by hand.
 - A GPU driver call that truly hangs (only simulated).
 
 Do not report these as working. If you verify one, update this list.
