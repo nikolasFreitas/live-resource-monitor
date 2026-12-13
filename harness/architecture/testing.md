@@ -161,6 +161,9 @@ The `checks` job of CI runs it as the step `Harness check`, after the developer 
 - C. A backticked path with a slash exists from the project root; a glob matches a file; a token ending in a slash is a folder.
 - D. A link to a repository file, inline or a `[label]: target` definition, resolves with the same case, and its `#anchor` is a heading of that file; a link with a scheme is not fetched.
 - E. `AGENTS.md` has at most 15 lines and links `assistant-setup.md` once that page exists; `CLAUDE.md` has the line `@AGENTS.md`.
+- F. The spec form `spec.yml` (in `.github/ISSUE_TEMPLATE`) has its 13 `id` values in order; an empty form fails.
+- G. The pull request template `pull_request_template.md` (in `.github`) has its five reviewer lines.
+- H. Each requirement of `requirements-mcp.txt` and `requirements-e2e.txt` has `==` and a `--hash=sha256:` option.
 
 The rules and their limits are in [developer tools](devtools.md).
 

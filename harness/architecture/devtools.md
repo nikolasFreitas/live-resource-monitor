@@ -74,19 +74,21 @@ The developer checks in `devtools/`: what each owns, its names, hooks and tests.
 
 ## `devtools/harness_check.py`
 - Responsibility: keeps the harness documents to the rules a script can read: line limits, internal ids, backticked
-  paths, links and anchors, and the assistant files ([keeping these documents true](index.md#keeping-these-documents-true)).
+  paths, links and anchors, the assistant files, and the spec form, pull request template and hashed requirement
+  files ([keeping these documents true](index.md#keeping-these-documents-true)).
   A developer check: the monitor never runs it.
-- Public: `main`; the rules `rule_a` to `rule_e` and `rule_map`; the helpers `split_lines`, `fence_mask`, `line_limit`,
+- Public: `main`; the rules `rule_a` to `rule_h` and `rule_map`; the helpers `split_lines`, `fence_mask`, `line_limit`,
   `map_targets`, `document_set`, `path_tokens`, `link_targets`, `resolve_link`, `requested_paths`, `heading_slug`,
   `heading_anchors`, `resolve_pattern`; `Tree`, the one class that reads the disk, which keeps folder listings and heading
   anchors between calls; `check_root`, which reads the documents through `Tree` and gives the rules plain values.
 - Constants: `INDEX_LINE_LIMIT` 110 (`index.md`); `LONG_LINE_LIMIT` 220 for `LONG_DOCUMENTS` (`limits.md`,
   `protocol.md`, `modules.md`, `data-sources.md`, `testing.md`); `DEFAULT_LINE_LIMIT` 160 for the other documents of
-  the set; `AGENTS_LINE_LIMIT` 15; `EXTENSIONS`, the file extensions rule C checks. The "Line limits" bullet at the end
-  of [index](index.md#keeping-these-documents-true) must name the same numbers; a test checks it.
+  the set; `AGENTS_LINE_LIMIT` 15; `EXTENSIONS`, the file extensions rule C checks; `SPEC_FORM`, `SPEC_FORM_IDS`,
+  `PR_TEMPLATE`, `PR_TEMPLATE_LINES`, `HASHED_REQUIREMENT_FILES`, `HASH_OPTION` and `REQUIREMENT_COMMENT`, the names
+  of rules F to H. The "Line limits" bullet at the end of [index](index.md#keeping-these-documents-true) must name the same numbers; a test checks it.
 - Rules. The document set is `index.md`, each document its document map links to, then `AGENTS.md`, `CLAUDE.md` and
   `README.md`. Rules A and B read every line. Rules C and D skip fenced code blocks, where a `#` line is no heading;
-  rule E skips a link inside a fence. Rules A to E are pure: they judge plain values and open no file. A finding names
+  rule E skips a link inside a fence. Rules A to H are pure: they judge plain values and open no file. A finding names
   the file, the line and the rule.
   - A. Line limits in physical lines: a CRLF is one break, and a last line without a break counts. The finding sits
     on the first line over the limit. A required document that is missing, and a document of the set that is not
@@ -106,6 +108,10 @@ The developer checks in `devtools/`: what each owns, its names, hooks and tests.
   - E. `AGENTS.md` has at most 15 lines, and links `assistant-setup.md` once that file exists; a link in a fence does
     not count. `CLAUDE.md` has the line `@AGENTS.md`. A missing `AGENTS.md` or `CLAUDE.md` is an A finding, and a map
     link to a missing file is a D finding.
+  - F. Spec form `spec.yml` in `.github/ISSUE_TEMPLATE`: its `id` values are the 13 spec fields, in order.
+  - G. Pull request template `pull_request_template.md` in `.github`: its five reviewer lines are present.
+  - H. `requirements-mcp.txt` and `requirements-e2e.txt`: each requirement has `==` and a `--hash=sha256:` option.
+    As pip reads the file, a `#` line never joins, and a trailing ` #` comment is removed before the tests.
 - Exit codes: 0 with no finding and no output; 1 with at least one finding, one line each, sorted by file, line and
   rule; 2 for a usage error, as argparse gives it.
 - Depends on: standard library only. It reads the files under `--root` (default: the repository) and opens no socket
@@ -122,10 +128,12 @@ The developer checks in `devtools/`: what each owns, its names, hooks and tests.
 - Tests: `LineLimitTests` (A), `SetTests` (the document set, missing and non-UTF-8 documents, map links), `MapTests`
   (the document map), `InternalIdTests` (B), `BacktickedPathTests` (C), `LinkTests` (D: slugs, anchors, reference
   definitions, code spans, no fetch), `TreeTests` (the reader and the byte-order mark), `AssistantFileTests` (E),
-  `EndToEndRuleTests` (one planted fault per rule, through `check_root`), `CommandLineTests`, `ConstantsTests`,
-  `StandardLibraryTests`, `RealRepositoryTests`.
-- Depends on: `devtools/harness_check.py`. Most rule tests pass plain values from a fake listing; `SetTests`,
-  `TreeTests`, `CommandLineTests` and `EndToEndRuleTests` use small folder trees in a temporary folder. `ConstantsTests`
+  `SpecFormTests` (F), `PullRequestTemplateTests` (G), `HashedRequirementTests` (H), `EndToEndRuleTests` (one planted
+  fault per rule, through `check_root`), `CommandLineTests`, `ConstantsTests`, `StandardLibraryTests`,
+  `RealRepositoryTests`.
+- Depends on: `devtools/harness_check.py`. Most rule tests pass plain values from a fake listing; the `FixtureCase`
+  classes (`SetTests`, `TreeTests`, `CommandLineTests`, `EndToEndRuleTests`, `SpecFormTests`,
+  `PullRequestTemplateTests`, `HashedRequirementTests`) use small folder trees in a temporary folder. `ConstantsTests`
   reads `index.md`, `StandardLibraryTests` reads the script's source, and `RealRepositoryTests` reads no document. No
   test runs the check on the project: CI's `Harness check` step does. No test uses the network: the link test makes
   every socket and HTTP call fail.
