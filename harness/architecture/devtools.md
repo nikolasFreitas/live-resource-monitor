@@ -167,7 +167,7 @@ The developer checks in `devtools/`: what each owns, its names, hooks and tests.
 ## `devtools/test_harness_check.py`
 - Responsibility: tests of `devtools/harness_check.py`: each rule on good and bad inputs, the document set and map, the
   reader `Tree` on folder trees, the command line, the constants against the index bullet, the stdlib-only imports, and
-  the default root.
+  the default root, and the project's requirement files.
 - Tests: `LineLimitTests` (A), `SetTests` (the document set, missing and non-UTF-8 documents, map links), `MapTests`
   (the document map), `InternalIdTests` (B), `BacktickedPathTests` (C), `LinkTests` (D: slugs, anchors, reference
   definitions, code spans, no fetch), `TreeTests` (the reader and the byte-order mark), `AssistantFileTests` (E),
@@ -175,13 +175,17 @@ The developer checks in `devtools/`: what each owns, its names, hooks and tests.
   `CellSplitTests` (escaped bars in table cells),
   `DecisionRecordTests` (J), `RequirementDiffTests` (K, a fake git runner), `MissingFileTests`, `EndToEndRuleTests`
   (one planted fault per rule, through `check_root`), `CommandLineTests`, `ConstantsTests`, `StandardLibraryTests`,
-  `RealRepositoryTests`, `VerifiedByTests` (rule I's Verified by cell) and `DatedBulletTests` (rule K).
+  `RealRepositoryTests`, `LandedRequirementTests` (the project's requirement files: the table, its ids, statuses,
+  statements and pointers, Verified by and Source cells, the history format, the non-goal ids, the line limits and
+  the internal ids), `VerifiedByTests` (rule I's Verified by cell) and `DatedBulletTests` (rule K).
 - Depends on: `devtools/harness_check.py`. Most rule tests pass plain values from a fake listing; the `FixtureCase`
   classes (`SetTests`, `TreeTests`, `CommandLineTests`, `EndToEndRuleTests`, `SpecFormTests`,
   `PullRequestTemplateTests`, `HashedRequirementTests`, `RequirementTableTests`, `DecisionRecordTests`,
   `RequirementDiffTests`, `MissingFileTests`) use small folder trees in a temporary folder. `ConstantsTests`
-  reads `index.md`, `StandardLibraryTests` reads the script's source, and `RealRepositoryTests` reads no document. No
-  test runs the check on the project: CI's `Harness check` step does. No test uses the network: the link test makes
-  every socket and HTTP call fail. No test runs git: rule K's tests pass a fake runner.
+  reads `index.md`, `StandardLibraryTests` reads the script's source, `RealRepositoryTests` reads no document, and
+  `LandedRequirementTests` reads the project's requirement files through the checker's own readers. No test runs
+  the whole check on the project: CI's `Harness check` step does. No test uses the network: the link test makes
+  every socket and HTTP call fail. No test in this file runs git: rule K's tests pass a fake runner or patch
+  `subprocess.run`.
 - Run: `python -m pytest devtools -v -rs`. CI's `Developer tool tests` step runs it; the unit-tests hook does not.
 - Change it when: `harness_check.py` changes. Every new rule, limit or document rule gets a test here.
