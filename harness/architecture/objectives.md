@@ -27,19 +27,19 @@ GPU values need an NVIDIA card. Without one the `gpu` section is `null` and the 
 | G11 | Arrange the dashboard | From 1200 px, blocks move and resize by mouse or keys, locked until asked; the arrangement is kept in that browser | `LayoutScriptTest` for reading and saving; by hand for the rest |
 
 ## Non-goals, and why
-| Not a goal | Why |
-|---|---|
-| FPS or frame times | Needs tools that hook or trace the game (rule C3) |
-| CPU temperature | Windows does not expose it reliably without admin rights and a third-party driver |
-| Integrated GPUs, other GPU vendors, a second GPU | Only NVML device 0 is read; this keeps sampling small and cheap |
-| History on disk or long-term logs | Memory only (rule C12): simpler, no disk load, nothing left behind |
-| Remote or LAN access, many PCs | There is no login; the server stays on loopback (rule C4) |
-| Finding the match server inside the monitor | Windows hides UDP peer addresses without admin rights; that is the optional tool's job |
-| Fixing lag or changing system settings | The monitor observes. It lowers its own priority and writes its own limits file, nothing else |
-| Stress testing or benchmarking | It must not compete with the game |
-| Real monitoring from a container or on Linux | A Linux container cannot see the Windows PC's values. Docker is for the demo and the tests; real mode off Windows exits with a message |
-| Moving blocks below 1200 px | Narrow windows keep the fixed CSS layout, built for them |
-| Keeping or syncing layouts on the server | A layout is a per-viewer choice, so it stays in the browser |
+| Not a goal | Why | Id |
+|---|---|---|
+| FPS or frame times | Needs tools that hook or trace the game (rule C3) | NG1 |
+| CPU temperature | Windows does not expose it reliably without admin rights and a third-party driver | NG2 |
+| Integrated GPUs, other GPU vendors, a second GPU | Only NVML device 0 is read; this keeps sampling small and cheap | NG3 |
+| History on disk or long-term logs | Memory only (rule C12): simpler, no disk load, nothing left behind | NG4 |
+| Remote or LAN access, many PCs | There is no login; the server stays on loopback (rule C4) | NG5 |
+| Finding the match server inside the monitor | Windows hides UDP peer addresses without admin rights; that is the optional tool's job | NG6 |
+| Fixing lag or changing system settings | The monitor observes. It lowers its own priority and writes its own limits file, nothing else | NG7 |
+| Stress testing or benchmarking | It must not compete with the game | NG8 |
+| Real monitoring from a container or on Linux | A Linux container cannot see the Windows PC's values. Docker is for the demo and the tests; real mode off Windows exits with a message | NG9 |
+| Moving blocks below 1200 px | Narrow windows keep the fixed CSS layout, built for them | NG10 |
+| Keeping or syncing layouts on the server | A layout is a per-viewer choice, so it stays in the browser | NG11 |
 
 ## How to judge whether a change belongs
 Answer in order. A "no" to 1 to 4 means the change does not belong as designed.

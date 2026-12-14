@@ -150,3 +150,10 @@ traffic, what is collected, logged or saved, Docker's published port and the fin
 6. Add **negative** tests (what must be refused), as `HttpRoutesTest`, `HandshakeTest` and `BindRuleTest` do.
    Never weaken one.
 7. Update constraints, protocol and, if behaviour users rely on changed, `README.md`.
+
+## Recipe: change a requirement
+1. Find the row in the [requirement list](requirements.md). Its Source names the home document.
+2. Change the row in the same change as the code or document. Add a history entry when change protocol rule 1 requires one.
+3. When you build a `decided` row, set it to `built` and replace each `planned:` entry with the test's class name.
+4. Name the ids, tests and documents in the spec.
+5. Run the harness check.

@@ -31,6 +31,8 @@ Paths in backticks start at the project root. Short module names such as `app.py
 | [constraints](constraints.md) | Rules that must never break, where enforced, which test | Planning any change |
 | [decisions](decisions.md) | Why it is built this way | Questioning a design choice |
 | [decisions 2](decisions-2.md) | Decisions D26 onward | Questioning a design choice from D26 on |
+| [requirements](requirements.md) | Each requirement id, its status, its source and its test | Changing a requirement or asking what is built |
+| [requirement history](requirements-history.md) | The dated record of changed rows | Changing a requirement row |
 | [testing](testing.md) | Windows and container tests, demo checks, browser checklist, overhead, unverified parts | Verifying |
 | [change guide](change-guide.md) | Checklist and step-by-step recipes | Writing the plan |
 | [issue status](issue-status.md) | What each GitHub issue status means, who sets it, and how | Starting, handing over or finishing a ticket |
@@ -62,6 +64,7 @@ All "test_..." names are files in `tests/` or `devtools/`. "Browser" means the [
 | The publishing checks: the repo guard for personal and local-only text | [developer tools](devtools.md), [constraints](constraints.md) (C14) | `devtools/repo_guard.py`; its hook entries in `.pre-commit-config.yaml` | `devtools/test_repo_guard.py`; a hook run |
 | A harness document: its lines, links, paths or ids | [keeping these documents true](#keeping-these-documents-true) | `devtools/harness_check.py` | `test_harness_check`; `python devtools/harness_check.py` |
 | A decision record | [decisions](decisions.md) | `decisions.md`, `decisions-2.md` | the harness check ([testing](testing.md#document-checks)) |
+| A requirement row or its history | [recipe](change-guide.md#recipe-change-a-requirement) | `requirements.md`, `requirements-history.md` | the harness check (`testing.md`) |
 | Choosing or starting a ticket | [work plan](work-plan.md), [issue status](issue-status.md) | The issue's GitHub status | The status reads back as set |
 
 ## Rules that must never break

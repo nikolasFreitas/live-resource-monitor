@@ -4,10 +4,11 @@ Most rule tests call a rule with plain values: the text, the facts about each pa
 listing made of plain entries) and the heading anchors. The FixtureCase classes (SetTests, TreeTests, CommandLineTests,
 EndToEndRuleTests, SpecFormTests, PullRequestTemplateTests, HashedRequirementTests, RequirementTableTests,
 DecisionRecordTests, RequirementDiffTests, MissingFileTests) use small folder trees in a temporary folder, passed as
---root. Two tests read a real file: the line-limit bullet of index.md and the script's own source (imports). No test
-runs the check on the project: CI's Harness check step does. No test uses the network: a link test makes every network
-call fail. The base comparison of rule K runs through a fake git runner, so no test runs git. Fixture text holds no
-ticket id and no decision-log word; the tests build those from the constants below.
+--root. ConstantsTests reads the line-limit bullet of index.md and StandardLibraryTests reads the script's own
+source (imports). LandedRequirementTests reads the requirement files of the project through the checker's own
+readers. No test runs the whole check on the project: CI's Harness check step does. No test uses the network: a
+link test makes every network call fail. The base comparison of rule K runs through a fake git runner, so no test runs
+git. Fixture text holds no ticket id and no decision-log word; the tests build those from the constants below.
 """
 
 import ast
@@ -1788,7 +1789,7 @@ class CommandLineTests(FixtureCase):
 
 
 class ConstantsTests(unittest.TestCase):
-    """The constants equal the "Line limits" bullet at the end of index.md. The one test that reads a document."""
+    """The constants equal the "Line limits" bullet at the end of index.md, which this test reads."""
 
     def test_the_constants_equal_the_line_limits_bullet(self) -> None:
         index = (ROOT / INDEX).read_bytes().decode("utf-8")
@@ -1844,6 +1845,249 @@ class RealRepositoryTests(unittest.TestCase):
 
     def test_the_default_root_is_the_project_root(self) -> None:
         self.assertEqual(hc.REPO_ROOT, ROOT)
+
+
+REQUIREMENT_AREAS = (
+    "Constraints", "Objectives", "Non-goals", "Protocol", "Limits", "Lag check", "Data", "Dashboard", "Demo", "MCP",
+    "Operations",
+)
+REQUIREMENT_SEED_COUNTS = {"C": 14, "G": 11, "NG": 11, "RQ": 19}
+NON_GOAL_IDS = tuple(f"NG{number}" for number in range(1, 12))
+HISTORY_TITLE = "# Requirement history"
+HISTORY_FORMAT = (
+    "Each entry is a `## <id> <title>` heading, then one bullet per change, oldest first, in the form "
+    "`- <YYYY-MM-DD>, <decision id>, issue #<n>. <one neutral sentence of reason>.` A long old statement is quoted "
+    "verbatim in a sub-list under its bullet."
+)
+CHANGE_GUIDE = ARCH + "change-guide.md"
+POINTER_IDS = re.compile(r"\b(?:NG|C|G)[0-9]+\b")
+
+
+class LandedRequirementTests(unittest.TestCase):
+    """The requirement files of the project, read through the checker's own readers. The table parses, with the 55
+    seeded rows; ids are valid and unique; statuses are valid; each statement is its home title or a pointer, and holds
+    no digit; each pointer names a home document and its ids; each Verified by entry resolves (kinds a and c) or is
+    planned (kind b); each Source decision resolves; the history format holds; objectives.md has the non-goal Id column;
+    the five files keep their line limits and name no internal id. No rule is added to the checker. The label of a
+    pointer that names no id is a reviewer's check, so no test reads it."""
+
+    requirements: str
+    history: str
+    objectives: str
+    constraints: str
+    index: str
+    change_guide: str
+    rows: list[tuple[int, list[str]]]
+    full_rows: list[tuple[int, list[str]]]
+    table_problems: list[tuple[int, str]]
+    ids: list[str]
+    homes: dict[str, str]
+    map_names: frozenset[str]
+    headings: frozenset[str]
+    test_names: frozenset[str]
+    decision_ids: frozenset[str]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        tree = hc.Tree(ROOT)
+        cls.requirements = tree.read(hc.REQUIREMENTS) or ""
+        cls.history = tree.read(hc.REQUIREMENT_HISTORY) or ""
+        cls.objectives = tree.read(hc.OBJECTIVES) or ""
+        cls.constraints = tree.read(hc.CONSTRAINTS) or ""
+        cls.index = tree.read(INDEX) or ""
+        cls.change_guide = tree.read(CHANGE_GUIDE) or ""
+        cls.rows, cls.table_problems = hc.requirement_rows(cls.requirements)
+        cls.ids = [cells[0] for _, cells in cls.rows]
+        cls.full_rows = [(line, cells) for line, cells in cls.rows if len(cells) == 5]
+        cls.homes, cls.map_names, cls.headings, cls.test_names = hc.requirement_facts(
+            tree, cls.index, lambda _: None
+        )
+        cls.decision_ids = frozenset(
+            f"D{number}" for name in hc.DECISION_FILES for _, number in hc.decision_headings(tree.read(name) or "")
+        )
+
+    def five_files(self) -> list[tuple[str, str]]:
+        """The requirement files and the files this change edits: the line limits and internal ids apply to each."""
+        return [
+            (hc.REQUIREMENTS, self.requirements),
+            (hc.REQUIREMENT_HISTORY, self.history),
+            (INDEX, self.index),
+            (hc.OBJECTIVES, self.objectives),
+            (CHANGE_GUIDE, self.change_guide),
+        ]
+
+    def home_titles(self, document: str) -> dict[str, str]:
+        """The home titles that a pointer may name in one document of the map: constraints.md and objectives.md."""
+        if ARCH + document == hc.CONSTRAINTS:
+            return hc.constraint_titles(self.constraints)
+        if ARCH + document == hc.OBJECTIVES:
+            return {**hc.goal_homes(self.objectives), **hc.non_goal_homes(self.objectives)}
+        return {}
+
+    @staticmethod
+    def entries_of(cell: str) -> list[tuple[str, str]] | None:
+        """(kind, value) of each Verified by entry, or None when the parentheses do not balance."""
+        parts = hc.split_entries(cell)
+        if parts is None:
+            return None
+        return [hc.verified_entry(part.strip()) for part in parts]
+
+    def test_the_table_parses_and_has_the_seeded_rows_by_area(self) -> None:
+        self.assertEqual(self.table_problems, [])
+        counts = {kind: [hc.row_kind(row_id) for row_id in self.ids].count(kind) for kind in REQUIREMENT_SEED_COUNTS}
+        self.assertEqual(counts, REQUIREMENT_SEED_COUNTS)
+
+    def test_every_row_has_five_cells(self) -> None:
+        problems = [
+            f"{cells[0] or '(no id)'}: the row at line {line} has {len(cells)} cells, expected 5"
+            for line, cells in self.rows
+            if len(cells) != 5
+        ]
+        self.assertEqual(problems, [])
+
+    def test_the_area_tables_follow_the_spec_order(self) -> None:
+        titles = [title for _, title in hc.level_two_headings(self.requirements)]
+        self.assertEqual(titles[:3], ["Format", "Entry rules", "Change protocol"])
+        self.assertEqual([title for title in titles if title in REQUIREMENT_AREAS], list(REQUIREMENT_AREAS))
+        headers = [header for _, header, _ in hc.markdown_tables(self.requirements)]
+        self.assertEqual(headers, [hc.REQUIREMENT_COLUMNS] * len(REQUIREMENT_AREAS))
+
+    def test_ids_are_valid_and_unique(self) -> None:
+        self.assertEqual([row_id for row_id in self.ids if hc.ROW_ID.fullmatch(row_id) is None], [])
+        self.assertEqual(sorted({row_id for row_id in self.ids if self.ids.count(row_id) > 1}), [])
+
+    def test_status_values_are_valid(self) -> None:
+        ids = frozenset(self.ids)
+        problems = [
+            f"{cells[0]}: {reason}"
+            for _, cells in self.full_rows
+            for reason in hc.status_reasons(cells[2], ids)
+        ]
+        self.assertEqual(problems, [])
+
+    def test_each_statement_is_its_home_title_or_a_pointer_and_holds_no_digit(self) -> None:
+        problems = [
+            f"{cells[0]}: {reason}"
+            for _, cells in self.full_rows
+            for reason in hc.statement_reasons(cells[0], cells[1], cells[2], self.homes)
+        ]
+        self.assertEqual(problems, [])
+
+    def test_each_pointer_names_a_home_document_and_its_ids(self) -> None:
+        problems: list[str] = []
+        for _, cells in self.full_rows:
+            row_id, statement = cells[0], cells[1]
+            if not statement.startswith(hc.POINTER):
+                continue
+            body = statement[len(hc.POINTER) :].strip()
+            documents = hc.SOURCE_DOCUMENT.findall(body)
+            if not documents:
+                problems.append(f"{row_id}: the pointer names no document")
+            problems += [
+                f"{row_id}: {document} is not in the document map"
+                for document in documents
+                if document not in self.map_names
+            ]
+            named: dict[str, str] = {}
+            for document in documents:
+                named.update(self.home_titles(document))
+            pointed = POINTER_IDS.findall(body)
+            problems += [
+                f"{row_id}: the pointer names {pointed_id}, which has no home title in the document"
+                for pointed_id in pointed
+                if pointed_id not in named
+            ]
+            if hc.row_kind(row_id) in ("C", "G", "NG"):
+                if row_id not in pointed:
+                    problems.append(f"{row_id}: the pointer does not name its own id")
+                elif hc.DIGIT.search(self.homes.get(row_id, "")) is None:
+                    problems.append(f"{row_id}: the home title has no digit, so the cell must hold the title")
+        self.assertEqual(problems, [])
+
+    def test_each_verified_by_entry_resolves_or_is_planned(self) -> None:
+        problems: list[str] = []
+        for _, cells in self.full_rows:
+            row_id, status = cells[0], cells[2]
+            entries = self.entries_of(cells[4])
+            if entries is None:
+                problems.append(f"{row_id}: Verified by has parentheses that do not balance")
+                continue
+            for kind, value in entries:
+                if kind == "a" and value not in self.test_names:
+                    problems.append(f"{row_id}: no test or method named {value}")
+                elif kind == "c" and value not in self.headings:
+                    problems.append(f"{row_id}: no ## heading {value!r} in testing.md")
+                elif kind == "b":
+                    problems += [f"{row_id}: {reason}" for reason in hc.planned_reasons(value)]
+                    if status == "built":
+                        problems.append(f"{row_id}: a planned entry on a built row")
+                elif kind == "e":
+                    problems += [
+                        f"{row_id}: {item.strip()} is not the id of a row"
+                        for item in value.split(",")
+                        if item.strip() not in self.ids
+                    ]
+                elif kind not in ("a", "c", "d"):
+                    problems.append(f"{row_id}: entry {value!r} is none of the five kinds")
+        self.assertEqual(problems, [])
+
+    def test_a_built_row_has_a_test_a_by_hand_heading_or_review_and_no_planned_entry(self) -> None:
+        problems: list[str] = []
+        for _, cells in self.full_rows:
+            if cells[2] != "built":
+                continue
+            kinds = {kind for kind, _ in self.entries_of(cells[4]) or []}
+            if not kinds & {"a", "c", "d"}:
+                problems.append(f"{cells[0]}: no test, by-hand heading or review")
+            if "b" in kinds:
+                problems.append(f"{cells[0]}: a planned entry on a built row")
+        self.assertEqual(problems, [])
+
+    def test_each_source_decision_resolves(self) -> None:
+        problems = [
+            f"{cells[0]}: D{int(number)} is no decision heading"
+            for _, cells in self.full_rows
+            for number in hc.DECISION_REF.findall(cells[3])
+            if f"D{int(number)}" not in self.decision_ids
+        ]
+        self.assertEqual(problems, [])
+
+    def test_the_non_goal_table_has_the_id_column_in_row_order(self) -> None:
+        headers = [header for _, header, _ in hc.markdown_tables(self.objectives)]
+        self.assertIn(("Not a goal", "Why", "Id"), headers)
+        self.assertEqual(list(hc.non_goal_homes(self.objectives)), list(NON_GOAL_IDS))
+
+    def test_the_history_format_holds(self) -> None:
+        lines = hc.split_lines(self.history)
+        self.assertEqual(lines[:1], [HISTORY_TITLE])
+        self.assertIn(HISTORY_FORMAT, lines)
+        headings = hc.level_two_headings(self.history)
+        problems = [
+            f"line {number}: heading {title!r} does not start with a row id"
+            for number, title in headings
+            if (title.split() or [""])[0] not in self.ids
+        ]
+        first = min((number for number, _ in headings), default=len(lines) + 1)
+        problems += [
+            f"line {number}: bullet is not dated"
+            for number, line in enumerate(lines, start=1)
+            if number > first and line.startswith("- ") and not hc.is_dated_bullet(line)
+        ]
+        self.assertEqual(problems, [])
+
+    def test_the_files_keep_their_line_limits(self) -> None:
+        for rel, text in self.five_files():
+            with self.subTest(rel=rel):
+                self.assertLessEqual(len(hc.split_lines(text)), hc.line_limit(rel))
+
+    def test_the_files_name_no_internal_id(self) -> None:
+        found = [
+            f"{rel}:{number}"
+            for rel, text in self.five_files()
+            for number, line in enumerate(hc.split_lines(text), start=1)
+            if hc.ID_PATTERN.search(line) or hc.LOG_WORD_PATTERN.search(line)
+        ]
+        self.assertEqual(found, [])
 
 
 if __name__ == "__main__":
