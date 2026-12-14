@@ -2,17 +2,19 @@
 
 Most rule tests call a rule with plain values: the text, the facts about each path (from listing_of, a fake project
 listing made of plain entries) and the heading anchors. The FixtureCase classes (SetTests, TreeTests, CommandLineTests,
-EndToEndRuleTests, SpecFormTests, PullRequestTemplateTests, HashedRequirementTests) use small folder trees in a temporary
-folder, passed as --root. Two tests read a real file: the line-limit bullet of index.md and the
-script's own source (imports). No test runs the check on the project: CI's Harness check step does. No test
-uses the network: a link test makes every network call fail. Fixture text holds no ticket id and no decision-log word;
-the tests build those from the constants below.
+EndToEndRuleTests, SpecFormTests, PullRequestTemplateTests, HashedRequirementTests, RequirementTableTests,
+DecisionRecordTests, RequirementDiffTests, MissingFileTests) use small folder trees in a temporary folder, passed as
+--root. Two tests read a real file: the line-limit bullet of index.md and the script's own source (imports). No test
+runs the check on the project: CI's Harness check step does. No test uses the network: a link test makes every network
+call fail. The base comparison of rule K runs through a fake git runner, so no test runs git. Fixture text holds no
+ticket id and no decision-log word; the tests build those from the constants below.
 """
 
 import ast
 import contextlib
 import io
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -28,6 +30,7 @@ SCRIPT = DEVTOOLS / "harness_check.py"
 ARCH = "harness/architecture/"
 INDEX = ARCH + "index.md"
 OBJECTIVES = ARCH + "objectives.md"
+NAMED_ID_ROW = "a row that names an id must be a requirement row: its first cell is one bare id, and it has five cells"
 TESTING = ARCH + "testing.md"
 SETUP = hc.ASSISTANT_SETUP
 MAP_HEADING = hc.MAP_HEADING
@@ -99,15 +102,18 @@ def scan_d(text: str, entries: Sequence[str] = (), anchors: Mapping[str, frozens
 
 
 class FixtureCase(unittest.TestCase):
-    """A temporary project root. build() writes the base files with the changes applied; None removes a file."""
+    """A temporary project root. build() writes the base files with the changes applied; None removes a file. The base is
+    BASE_FILES unless a class or a call names another."""
+
+    base: Mapping[str, str] = BASE_FILES
 
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
 
-    def build(self, changes: Mapping[str, str | None] | None = None) -> None:
-        files = dict(BASE_FILES)
+    def build(self, changes: Mapping[str, str | None] | None = None, base: Mapping[str, str] | None = None) -> None:
+        files = dict(self.base if base is None else base)
         for name, text in (changes or {}).items():
             if text is None:
                 files.pop(name, None)
@@ -118,9 +124,18 @@ class FixtureCase(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(text.encode("utf-8"))
 
-    def check(self, changes: Mapping[str, str | None] | None = None) -> Codes:
-        self.build(changes)
-        return codes(hc.check_root(self.root))
+    def run_check(
+        self,
+        changes: Mapping[str, str | None] | None = None,
+        base: Mapping[str, str] | None = None,
+        base_ref: str | None = None,
+        run: hc.GitRunner = hc.run_git,
+    ) -> list[hc.Finding]:
+        self.build(changes, base)
+        return hc.check_root(self.root, base_ref=base_ref, run=run)
+
+    def check(self, changes: Mapping[str, str | None] | None = None, base: Mapping[str, str] | None = None) -> Codes:
+        return codes(self.run_check(changes, base))
 
 
 class LineLimitTests(unittest.TestCase):
@@ -373,6 +388,13 @@ class LinkTests(unittest.TestCase):
     def test_a_link_inside_an_inline_code_span_is_not_a_link(self) -> None:
         self.assertEqual(scan_d("`[x](missing.md)`\n"), [])
         self.assertEqual(codes(scan_d("`code` and [x](missing.md)\n")), [(OBJECTIVES, 1, "D")])
+
+    def test_a_link_in_a_two_backtick_code_span_is_not_a_link(self) -> None:
+        self.assertEqual(scan_d("``a [x](missing.md)``\n"), [])
+
+    def test_a_one_backtick_opener_closed_by_two_backticks_hides_the_link_as_at_head(self) -> None:
+        # Rule D keeps HEAD's span rule: the first backtick of the closing run ends the span, so no link is checked.
+        self.assertEqual(scan_d("`a [x](missing.md) ``\n"), [])
 
     def test_a_reference_definition_is_checked(self) -> None:
         self.assertEqual(scan_d("[r]: testing.md\n\nSee [the testing page][r].\n"), [])
@@ -803,6 +825,920 @@ class EndToEndRuleTests(FixtureCase):
     def test_rule_h_a_requirement_without_a_hash_is_one_finding(self) -> None:
         self.assertEqual(self.check({"requirements-e2e.txt": "name==1.0\n"}), [("requirements-e2e.txt", 1, "H")])
 
+    def test_rule_i_a_row_naming_no_test_is_one_finding(self) -> None:
+        row = data_row(verified="NoSuchTest.test_page; review")
+        self.assertEqual(
+            self.check({REQ_DOC: requirement_file(rows_with(6, row))}, base=REQUIREMENT_BASE), [(REQ_DOC, 12, "I")]
+        )
+
+    def test_rule_j_a_repeated_decision_number_is_one_finding(self) -> None:
+        changes = {DECISION_2_DOC: "# Decisions 2\n\n## D2. Again\n\nText.\n"}
+        self.assertEqual(self.check(changes, base=REQUIREMENT_BASE), [(DECISION_2_DOC, 3, "J")])
+
+    def test_rule_k_a_changed_statement_without_an_entry_is_one_finding(self) -> None:
+        changed = data_row(statement="The page shows one reading from the thermal zone")
+        copies = {REQ_DOC: REQUIREMENT_GOOD, HISTORY_DOC: "# Requirement history\n"}
+        found = self.run_check(
+            {REQ_DOC: requirement_file(rows_with(6, changed))},
+            base=REQUIREMENT_BASE,
+            base_ref="main",
+            run=git_fake(copies),
+        )
+        self.assertEqual(codes(found), [(REQ_DOC, 12, "K")])
+
+
+# Rules I, J and K. A requirement fixture is REQUIREMENT_BASE with changes: a constraints heading, an objectives goals
+# table and a non-goals table with the Id column, an index map, two decision files, testing.md, a test file and the good
+# requirement table. The base comparison runs through git_fake, so no test runs git.
+
+REQ_DOC = hc.REQUIREMENTS
+HISTORY_DOC = hc.REQUIREMENT_HISTORY
+CONSTRAINTS_DOC = hc.CONSTRAINTS
+DECISION_DOC, DECISION_2_DOC = hc.DECISION_FILES
+TEST_SAMPLE = "tests/test_sample.py"
+NOTE_SKIPPED = "note: base comparison skipped: GITHUB_BASE_REF is not set, so this is not a pull request run"
+REQUIREMENT_INDEX = (
+    "# Architecture index\n\n## Document map\n\n| Document | Answers |\n|---|---|\n"
+    "| [constraints](constraints.md) | Rules |\n| [objectives](objectives.md) | Goals |\n"
+    "| [testing](testing.md) | Checks |\n| [decisions](decisions.md) | Why |\n"
+    "| [decisions 2](decisions-2.md) | Why |\n\n## Change map\n"
+)
+THERMAL_STATEMENT = "The page shows one reading from the thermal zone"
+
+
+def requirement_file(rows: Sequence[str], extra: str = "") -> str:
+    """A requirement file: a title, one heading, the required header and separator, the rows, then `extra` text."""
+    header = "| Id | Statement or pointer | Status | Source | Verified by |\n|---|---|---|---|---|\n"
+    return "# Requirements\n\n## Constraints\n" + header + "".join(f"{row}\n" for row in rows) + extra
+
+
+def data_row(
+    statement: str = "The page shows one reading from the firmware",
+    status: str = "proposed",
+    source: str = "D2; C1",
+    verified: str = "planned: tests/test_sample.py; review",
+) -> str:
+    """The RQ-DATA-01 row, with the cells a test changes."""
+    return f"| RQ-DATA-01 | {statement} | {status} | {source} | {verified} |"
+
+
+# The rows start at line 6 of requirement_file; the row at index n is on line 6 + n.
+REQUIREMENT_ROWS: tuple[str, ...] = (
+    "| C1 | Standard library only, nothing from the internet | decided | constraints.md C1; D1 | "
+    "HttpRoutesTest.test_page_is_served; planned: tests/test_sample.py |",
+    "| C2 | Pointer: constraints.md C2 | built | constraints.md C2 | ScriptRunTests.test_help_states_the_rules |",
+    "| C4 | Pointer: constraints.md C4 | built | constraints.md C4 | review |",
+    "| G1 | Light beside a game | built | objectives.md G1 | by hand (testing.md, Overhead budget) |",
+    "| NG1 | FPS or frame times | built | objectives.md non-goals; D1 | review |",
+    "| NG2 | Fixing lag | built | objectives.md non-goals | review (note: kept for the test) |",
+    data_row(),
+)
+REQUIREMENT_GOOD = requirement_file(REQUIREMENT_ROWS)
+REQUIREMENT_BASE: dict[str, str] = {
+    **BASE_FILES,
+    INDEX: REQUIREMENT_INDEX,
+    CONSTRAINTS_DOC: (
+        "# Constraints\n\n## C1. Standard library only, nothing from the internet\n\nText.\n\n"
+        "## C2. No admin rights, never elevate\n\nText.\n\n## C4. Listen on 127.0.0.1 only\n\nText.\n"
+    ),
+    OBJECTIVES: (
+        "# Objectives\n\n## Goals\n| Id | Goal | Measurable target | How it is checked |\n|---|---|---|---|\n"
+        "| G1 | Light beside a game | Under 1 % | By hand |\n\n"
+        "## Non-goals, and why\n| Not a goal | Why | Id |\n|---|---|---|\n"
+        "| FPS or frame times | Needs tools | NG1 |\n| Fixing lag | The monitor observes | NG2 |\n"
+    ),
+    TESTING: "# Testing\n\n## Overhead budget\n\nText.\n\n## Browser checklist\n\nText.\n",
+    DECISION_DOC: "# Decisions\n\n## D1. Standard library only\n\nText.\n\n## D2. No admin rights in the monitor\n\nText.\n",
+    DECISION_2_DOC: "# Decisions 2\n\n## D3. A later decision\n\nText.\nStatus: built\n",
+    REQ_DOC: REQUIREMENT_GOOD,
+    HISTORY_DOC: "# Requirement history\n",
+    TEST_SAMPLE: (
+        "class HttpRoutesTest:\n    def test_page_is_served(self) -> None:\n        pass\n\n\n"
+        "class ScriptRunTests:\n    def test_help_states_the_rules(self) -> None:\n        pass\n"
+    ),
+}
+
+
+def rows_with(index: int, row: str) -> list[str]:
+    """The good rows with the row at `index` replaced."""
+    rows = list(REQUIREMENT_ROWS)
+    rows[index] = row
+    return rows
+
+
+def git_fake(
+    copies: Mapping[str, str],
+    rev_code: int = 0,
+    calls: list[list[str]] | None = None,
+    error: BaseException | None = None,
+    ls_code: int = 0,
+) -> hc.GitRunner:
+    """A git runner that answers the reader's calls from `copies`, the base files at origin/main by path. It records each
+    call in `calls` when that is a list, and raises `error` when one is given. ls-tree lists a path when `copies` holds
+    it; `ls_code` is its exit code, 0 unless a test makes the listing fail."""
+
+    def run(args: Sequence[str], root: Path) -> tuple[int, str]:
+        if calls is not None:
+            calls.append(list(args))
+        if error is not None:
+            raise error
+        if args[0] == "rev-parse":
+            return rev_code, ""
+        if args[0] == "ls-tree":
+            return ls_code, (args[-1] + "\n" if args[-1] in copies else "")
+        path = args[-1].split(":", 1)[1]
+        if args[0] == "show":
+            return 0, copies[path]
+        raise AssertionError(f"unexpected git call {list(args)}")
+
+    return run
+
+
+class RequirementTableTests(FixtureCase):
+    """Rule I through check_root: the good table passes, and each bad fixture gives findings on its row's line only."""
+
+    base = REQUIREMENT_BASE
+
+    def named_id_row_fails(self, header: str, row: str) -> None:
+        """One finding, on row 16, for a row under `header` that names an id."""
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, f"\n{header}\n|---|---|\n{row}\n")})
+        self.assertEqual(codes(found), [(REQ_DOC, 16, "I")], [item[3] for item in found])
+        self.assertEqual(found[0][3], NAMED_ID_ROW)
+
+    def assert_row_fails(self, rows: Sequence[str], index: int, fragment: str, extra: str = "") -> None:
+        found = self.run_check({REQ_DOC: requirement_file(rows, extra)})
+        self.assertEqual(set(codes(found)), {(REQ_DOC, 6 + index, "I")}, [item[3] for item in found])
+        self.assertTrue(any(fragment in item[3] for item in found), [item[3] for item in found])
+
+    def test_the_good_table_passes(self) -> None:
+        self.assertEqual(self.check(), [])
+
+    def test_the_required_header_and_the_file_names_are_pinned(self) -> None:
+        self.assertEqual(hc.REQUIREMENT_COLUMNS, ("Id", "Statement or pointer", "Status", "Source", "Verified by"))
+        self.assertEqual(hc.REQUIREMENT_HEADER, "| Id | Statement or pointer | Status | Source | Verified by |")
+        self.assertEqual(hc.REQUIREMENTS, "harness/architecture/requirements.md")
+
+    def test_a_built_row_with_no_test_by_hand_or_review_fails(self) -> None:
+        row = "| C2 | Pointer: constraints.md C2 | built | constraints.md C2 | planned: tests/test_sample.py |"
+        self.assert_row_fails(rows_with(1, row), 1, "built row needs")
+
+    def test_a_row_whose_entries_are_only_ids_fails(self) -> None:
+        self.assert_row_fails(rows_with(6, data_row(verified="C1, C2")), 6, "lists only ids")
+
+    def test_planned_on_a_built_row_fails(self) -> None:
+        row = (
+            "| C2 | Pointer: constraints.md C2 | built | constraints.md C2 "
+            "| ScriptRunTests.test_help_states_the_rules; planned: tests/test_sample.py |"
+        )
+        self.assert_row_fails(rows_with(1, row), 1, "planned: is not allowed")
+
+    def test_planned_outside_the_four_folders_fails(self) -> None:
+        verified = "planned: src/test_sample.py; review"
+        self.assert_row_fails(rows_with(6, data_row(verified=verified)), 6, "src/test_sample.py")
+
+    def test_a_name_with_no_definition_fails(self) -> None:
+        self.assert_row_fails(rows_with(6, data_row(verified="NoSuchTest.test_page; review")), 6, "NoSuchTest.test_page")
+
+    def test_a_by_hand_heading_missing_from_testing_md_fails(self) -> None:
+        row = "| G1 | Light beside a game | built | objectives.md G1 | by hand (testing.md, No such heading) |"
+        self.assert_row_fails(rows_with(3, row), 3, "No such heading")
+
+    def test_other_entry_text_fails(self) -> None:
+        self.assert_row_fails(rows_with(6, data_row(verified="looks fine; review")), 6, "looks fine")
+
+    def test_a_planned_path_that_leaves_its_folder_or_is_a_folder_fails(self) -> None:
+        cases = (
+            ("planned: tests/../docs/x.py; review", "leaves its folder"),
+            ("planned: tests/; review", "is a folder, not a file"),
+        )
+        for verified, fragment in cases:
+            with self.subTest(verified=verified):
+                self.assert_row_fails(rows_with(6, data_row(verified=verified)), 6, fragment)
+
+    def test_a_source_with_a_leading_zero_or_d0_fails(self) -> None:
+        cases = (("limits.md; D01", "leading zero"), ("D0; C1", "D0 does not exist"))
+        for source, fragment in cases:
+            with self.subTest(source=source):
+                self.assert_row_fails(rows_with(6, data_row(source=source)), 6, fragment)
+
+    def test_a_leading_zero_resolves_to_the_canonical_decision(self) -> None:
+        found = self.run_check({REQ_DOC: requirement_file(rows_with(6, data_row(source="D01; C1")))})
+        self.assertEqual(set(codes(found)), {(REQ_DOC, 12, "I")})
+        self.assertFalse(any("names no document of the map" in item[3] for item in found), [item[3] for item in found])
+
+    def test_a_cell_count_finding_names_the_row_id(self) -> None:
+        self.assert_row_fails(rows_with(6, "| RQ-DATA-01 | statement | proposed | D2; C1 |"), 6, "RQ-DATA-01: row has 4")
+
+    def test_a_header_whose_first_cell_is_id_in_another_case_is_a_requirement_table(self) -> None:
+        text = requirement_file(rows_with(6, data_row(verified="looks fine; review")))
+        text = text.replace("| Id | Statement or pointer", "| ID | Statement or pointer", 1)
+        found = self.run_check({REQ_DOC: text})
+        self.assertEqual(set(codes(found)), {(REQ_DOC, 4, "I"), (REQ_DOC, 12, "I")})
+        self.assertTrue(any("differs from the required header" in item[3] for item in found), [item[3] for item in found])
+
+    def test_a_requirement_row_after_a_blank_line_fails(self) -> None:
+        extra = "\n| RQ-OPS-02 | A row after a blank line | decided | D2 | review |\n"
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)})
+        self.assertEqual(codes(found), [(REQ_DOC, 14, "I")])
+        self.assertIn("a table row outside a table: a blank line ends a table", found[0][3])
+
+    def test_prose_with_a_bare_bar_fails(self) -> None:
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, "\nUse a | in a shell pipeline.\n")})
+        self.assertEqual(codes(found), [(REQ_DOC, 14, "I")])
+        self.assertIn("a line with a | must be a table line starting with |", found[0][3])
+
+    def test_prose_with_the_bar_in_backticks_passes(self) -> None:
+        extra = "\nUse a `|` in a shell pipeline, such as `grep x | wc -l`.\n"
+        self.assertEqual(self.check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)}), [])
+
+    def test_prose_with_an_escaped_bar_passes(self) -> None:
+        extra = "\nUse a \\| in prose.\n"
+        self.assertEqual(self.check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)}), [])
+
+    def test_a_bar_after_a_double_backtick_run_that_opens_no_span_is_prose(self) -> None:
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, "\n`` a | b ` text\n")})
+        self.assertEqual(codes(found), [(REQ_DOC, 14, "I")])
+        self.assertIn("a line with a | must be a table line starting with |", found[0][3])
+
+    def test_a_bar_in_a_double_backtick_span_passes(self) -> None:
+        extra = "\n``a | b`` text\n"
+        self.assertEqual(self.check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)}), [])
+
+    def test_a_bar_less_table_fails_on_every_bar_line(self) -> None:
+        extra = (
+            "\nId | Statement or pointer | Status | Source | Verified by\n"
+            "--- | --- | --- | --- | ---\n"
+            "RQ-OPS-02 | A row | decided | D2 | review\n"
+        )
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)})
+        self.assertEqual(set(codes(found)), {(REQ_DOC, 14, "I"), (REQ_DOC, 15, "I"), (REQ_DOC, 16, "I")})
+
+    def test_a_bar_less_line_directly_under_a_table_fails(self) -> None:
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, "RQ-OPS-03 The page shows 3 things\n")})
+        self.assertEqual(codes(found), [(REQ_DOC, 13, "I")])
+        self.assertIn("a blank line must follow a table: GitHub reads this line as a row", found[0][3])
+
+    def test_the_same_bar_less_line_after_a_blank_line_passes(self) -> None:
+        extra = "\nRQ-OPS-03 The page shows 3 things and it is done\n"
+        self.assertEqual(self.check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)}), [])
+
+    def test_an_id_table_followed_by_a_blank_line_passes(self) -> None:
+        extra = "\n| Id | Form |\n|---|---|\n| a | b |\n| c | d |\n\nUse prose here.\n"
+        self.assertEqual(self.check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)}), [])
+
+    def test_a_table_directly_after_another_table_fails(self) -> None:
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, "| Id | Form |\n|---|---|\n| a | b |\n")})
+        self.assertEqual(codes(found), [(REQ_DOC, 13, "I")])
+
+    def test_an_explanatory_two_column_id_table_is_not_read(self) -> None:
+        extra = "\n| Id | Form |\n|---|---|\n| a | b |\n| c | d |\n"
+        self.assertEqual(self.check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)}), [])
+
+    def test_a_five_cell_table_of_another_kind_is_not_read(self) -> None:
+        extra = "\n| Key | Form | Notes | Extra | More |\n|---|---|---|---|---|\n| a | b | c | d | e |\n"
+        self.assertEqual(self.check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)}), [])
+
+    def test_an_identifier_header_with_the_required_cells_is_read(self) -> None:
+        text = requirement_file(rows_with(6, data_row(verified="looks fine; review")))
+        text = text.replace("| Id | Statement or pointer", "| Identifier | Statement or pointer", 1)
+        found = self.run_check({REQ_DOC: text})
+        self.assertEqual(set(codes(found)), {(REQ_DOC, 4, "I"), (REQ_DOC, 12, "I")})
+        self.assertTrue(any("differs from the required header" in item[3] for item in found))
+
+    def test_a_key_header_with_the_required_cells_is_read(self) -> None:
+        text = requirement_file(rows_with(6, data_row(verified="looks fine; review")))
+        text = text.replace("| Id | Statement or pointer", "| Key | Statement or pointer", 1)
+        found = self.run_check({REQ_DOC: text})
+        self.assertEqual(set(codes(found)), {(REQ_DOC, 4, "I"), (REQ_DOC, 12, "I")})
+
+    def test_a_planned_folder_path_with_a_trailing_slash_fails(self) -> None:
+        self.assert_row_fails(rows_with(6, data_row(verified="planned: tests/sub/; review")), 6, "is a folder, not a file")
+
+    def test_an_identifier_table_with_other_columns_is_read(self) -> None:
+        extra = "\n| Identifier | Form | Notes | Extra | More |\n|---|---|---|---|---|\n| a | b | c | d | e |\n"
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)})
+        self.assertEqual(set(codes(found)), {(REQ_DOC, 14, "I"), (REQ_DOC, 16, "I")})
+
+    def test_an_id_header_of_another_cell_count_is_read_and_fails_on_its_header_and_row(self) -> None:
+        cases = (
+            ("| Id | Statement or pointer | Status |", "| RQ-OPS-02 | A row | decided |", "row has 3 cells"),
+            (
+                "| Id | Statement or pointer | Status | Source |",
+                "| RQ-OPS-02 | A row | decided | D2 |",
+                "row has 4 cells",
+            ),
+            (
+                "| Id | Statement or pointer | Status | Source | Verified by | Notes |",
+                "| RQ-OPS-02 | A row | decided | D2 | review | x |",
+                "row has 6 cells",
+            ),
+        )
+        for header, row, fragment in cases:
+            with self.subTest(header=header):
+                separator = "|" + "---|" * (header.count("|") - 1)
+                extra = f"\n{header}\n{separator}\n{row}\n"
+                found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)})
+                messages = [item[3] for item in found]
+                self.assertEqual(set(codes(found)), {(REQ_DOC, 14, "I"), (REQ_DOC, 16, "I")}, messages)
+                self.assertTrue(any("differs from the required header" in message for message in messages), messages)
+                self.assertTrue(any(f"RQ-OPS-02: {fragment}" in message for message in messages), messages)
+
+    def test_cells_two_to_five_in_lower_case_under_a_key_header_are_read(self) -> None:
+        text = requirement_file(rows_with(6, data_row(verified="looks fine; review")))
+        text = text.replace(
+            "| Id | Statement or pointer | Status | Source | Verified by |",
+            "| Key | statement or pointer | status | source | verified by |",
+            1,
+        )
+        found = self.run_check({REQ_DOC: text})
+        self.assertEqual(set(codes(found)), {(REQ_DOC, 4, "I"), (REQ_DOC, 12, "I")})
+
+    def test_an_escaped_bar_stays_in_its_cell_and_the_row_passes(self) -> None:
+        escaped = rows_with(6, data_row(statement="a \\| b replay"))
+        self.assertEqual(self.check({REQ_DOC: requirement_file(escaped)}), [])
+
+    def test_a_bare_bar_in_a_statement_gives_the_cell_count_finding(self) -> None:
+        bare = rows_with(6, data_row(statement="a | b replay"))
+        self.assert_row_fails(bare, 6, "RQ-DATA-01: row has 6 cells, expected 5")
+
+    def test_a_bad_row_under_an_id_header_with_two_cells_fails(self) -> None:
+        extra = "\n| Id | Statement or pointer |\n|---|---|\n| RQ-OPS-02 | A row | done | D2 | review |\n"
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)})
+        self.assertEqual(codes(found), [(REQ_DOC, 16, "I")])
+        self.assertIn("RQ-OPS-02: Status 'done'", found[0][3])
+
+    def test_a_bad_row_under_a_decorated_or_empty_first_header_cell_fails(self) -> None:
+        headers = (
+            "| `Id` | Statement | Status | Source | Notes |",
+            "| **Id** | Statement | Status | Source | Notes |",
+            "| Id: | Statement | Status | Source | Notes |",
+            "|  | Statement | Status | Source | Notes |",
+        )
+        for header in headers:
+            with self.subTest(header=header):
+                extra = f"\n{header}\n|---|---|---|---|---|\n| RQ-OPS-02 | A row | done | D2 | review |\n"
+                found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)})
+                self.assertEqual(codes(found), [(REQ_DOC, 16, "I")], [item[3] for item in found])
+                self.assertIn("RQ-OPS-02: Status 'done'", found[0][3])
+
+    def test_a_bold_id_fails_as_an_id_written_bare(self) -> None:
+        row = (
+            "| **RQ-DATA-01** | The page shows one reading from the firmware | proposed | D2; C1 "
+            "| planned: tests/test_sample.py; review |"
+        )
+        self.assert_row_fails(rows_with(6, row), 6, "an id is written bare")
+
+    def test_a_two_cell_id_table_with_a_row_under_an_id_fails_on_that_row(self) -> None:
+        extra = "\n| Id | Form |\n|---|---|\n| c1 | b |\n"
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)})
+        self.assertEqual(codes(found), [(REQ_DOC, 16, "I")])
+        self.assertIn("c1: row has 2 cells, expected 5", found[0][3])
+
+    def test_an_explanatory_table_that_names_ids_in_its_rows_fails(self) -> None:
+        extra = "\n| Id | Form |\n|---|---|\n| C | C1 to C14 |\n| RQ | RQ-DATA-01 |\n"
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)})
+        self.assertEqual(set(codes(found)), {(REQ_DOC, 16, "I"), (REQ_DOC, 17, "I")})
+        self.assertTrue(all(item[3] == NAMED_ID_ROW for item in found), [item[3] for item in found])
+
+    def test_a_backtick_opener_whose_info_string_holds_a_backtick_is_not_a_fence(self) -> None:
+        table = (
+            "| Id | Statement or pointer | Status | Source | Verified by |\n|---|---|---|---|---|\n"
+            "| RQ-OPS-02 | A row | done | D2 | review |\n"
+        )
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, "\n```x`y\n\n" + table)})
+        self.assertEqual(codes(found), [(REQ_DOC, 18, "I")])
+        # A backtick opener with no backtick in its info string still opens a fence, which hides the table.
+        self.assertEqual(self.check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, "\n```x\n\n" + table)}), [])
+
+    def test_a_backticked_id_in_a_two_cell_table_is_an_id_written_bare(self) -> None:
+        extra = "\n| Id | Form |\n|---|---|\n| `c4` | b |\n"
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)})
+        messages = [item[3] for item in found]
+        self.assertTrue(any("an id is written bare" in message for message in messages), messages)
+
+    def test_a_heading_directly_under_a_table_is_a_finding_without_the_github_reading(self) -> None:
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, "## Notes\n")})
+        self.assertEqual(codes(found), [(REQ_DOC, 13, "I")])
+        self.assertEqual(found[0][3], "a blank line must follow a table")
+
+    def test_a_heading_indented_four_spaces_under_a_table_gets_the_row_wording(self) -> None:
+        for indent in ("", " ", "   "):
+            with self.subTest(indent=len(indent)):
+                found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, f"{indent}## Notes\n")})
+                self.assertEqual(codes(found), [(REQ_DOC, 13, "I")])
+                self.assertEqual(found[0][3], "a blank line must follow a table")
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, "    ## Notes\n")})
+        self.assertEqual(codes(found), [(REQ_DOC, 13, "I")])
+        self.assertEqual(found[0][3], "a blank line must follow a table: GitHub reads this line as a row")
+
+    def test_another_tables_header_directly_after_rows_gets_the_row_wording(self) -> None:
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, "| Id | Form |\n|---|---|\n| a | b |\n")})
+        self.assertEqual(codes(found), [(REQ_DOC, 13, "I")])
+        self.assertEqual(found[0][3], "a blank line must follow a table: GitHub reads this line as a row")
+
+    def test_a_trailing_period_after_an_id_in_a_row_fails(self) -> None:
+        self.named_id_row_fails("| Ref | Note |", "| RQ-OPS-06. | A note |")
+
+    def test_a_trailing_colon_after_an_id_in_a_row_fails(self) -> None:
+        self.named_id_row_fails("| Ref | Note |", "| RQ-OPS-07: | A note |")
+
+    def test_an_id_with_a_suffix_in_a_row_fails(self) -> None:
+        self.named_id_row_fails("| Ref | Note |", "| RQ-OPS-16-A | A note |")
+
+    def test_a_space_before_the_colon_after_an_id_in_a_row_fails(self) -> None:
+        self.named_id_row_fails("| Ref | Note |", "| RQ-OPS-18 : | A note |")
+
+    def test_an_id_inside_a_link_in_a_row_fails(self) -> None:
+        self.named_id_row_fails("| Ref | Note |", "| [RQ-OPS-08](x.md) | A note |")
+
+    def test_an_id_inside_an_html_tag_in_a_row_fails(self) -> None:
+        self.named_id_row_fails("| Ref | Note |", "| <b>RQ-OPS-09</b> | A note |")
+
+    def test_an_empty_first_cell_with_the_id_in_cell_two_fails(self) -> None:
+        self.named_id_row_fails("| Ref | Note |", "|  | RQ-OPS-11 |")
+
+    def test_an_id_after_prose_in_the_first_cell_fails(self) -> None:
+        self.named_id_row_fails("| Ref | Note |", "| see RQ-OPS-21 | A note |")
+
+    def test_an_id_in_inline_code_in_a_later_cell_fails(self) -> None:
+        self.named_id_row_fails("| Ref | Note |", "| Data | `RQ-OPS-22` |")
+
+    def test_an_id_in_the_header_of_another_table_fails(self) -> None:
+        extra = "\n| RQ-OPS-01 | Note |\n|---|---|\n| a | b |\n"
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)})
+        self.assertEqual(codes(found), [(REQ_DOC, 14, "I")])
+        self.assertEqual(found[0][3], NAMED_ID_ROW)
+
+    def test_a_decorated_id_in_a_non_requirement_table_is_reported_once(self) -> None:
+        extra = "\n| Ref | Note |\n|---|---|\n| **RQ-OPS-13** | A note |\n"
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)})
+        messages = [item[3] for item in found]
+        self.assertEqual(sum("an id is written bare" in message for message in messages), 1, messages)
+        self.assertNotIn(NAMED_ID_ROW, messages)
+
+    def test_plain_words_that_look_like_ids_do_not_match(self) -> None:
+        extra = "\n| Ref | Note |\n|---|---|\n| NG | C and G, not MAC5 or ABC12, NG alone |\n"
+        self.assertEqual(self.check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)}), [])
+
+    def test_a_requirement_row_naming_ids_in_later_cells_passes(self) -> None:
+        row = "| RQ-OPS-02 | The page shows one reading | superseded by RQ-DATA-01 | constraints.md C3; D2 | review |"
+        self.assertEqual(self.check({REQ_DOC: requirement_file([*REQUIREMENT_ROWS, row])}), [])
+
+    def test_an_explanatory_table_without_ids_passes(self) -> None:
+        extra = "\n| Area | Notes |\n|---|---|\n| Data | Two lines of prose |\n"
+        self.assertEqual(self.check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)}), [])
+
+    def test_an_explanatory_table_with_an_id_list_in_its_second_column_fails(self) -> None:
+        self.named_id_row_fails("| Area | Ids |", "| Data | RQ-DATA-01, RQ-DATA-02 |")
+
+    def test_c_g_and_ng_words_with_a_letter_or_a_dot_digit_after_the_digits_do_not_match(self) -> None:
+        extra = "\n| Ref | Note |\n|---|---|\n| a | C0FFEE, C4D, C2C, C3PO, C1.5, G2.0 and NG2.1 |\n"
+        self.assertEqual(self.check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)}), [])
+
+    def test_an_id_followed_by_punctuation_or_an_underscore_still_matches(self) -> None:
+        for cell in ("C4.", "C4:", "(C4)", "C4/G5", "C4_x", "NG11", "**C4**", "see C4"):
+            with self.subTest(cell=cell):
+                self.named_id_row_fails("| Ref | Note |", f"| a | {cell} |")
+
+    def test_an_rq_id_with_a_letter_or_a_dot_after_it_still_matches(self) -> None:
+        for cell in ("RQ-OPS-01a", "RQ-OPS-16-A", "RQ-OPS-06."):
+            with self.subTest(cell=cell):
+                self.named_id_row_fails("| Ref | Note |", f"| a | {cell} |")
+
+    def test_a_lower_case_rq_id_in_a_non_requirement_table_fails(self) -> None:
+        self.named_id_row_fails("| Ref | Note |", "| a | see rq-ops-32 |")
+
+    def test_a_lower_case_c_g_or_ng_id_in_a_non_requirement_table_fails(self) -> None:
+        for cell in ("c4", "g2", "ng11"):
+            with self.subTest(cell=cell):
+                self.named_id_row_fails("| Ref | Note |", f"| a | see {cell} |")
+
+    def test_a_multi_digit_c_g_or_ng_id_followed_by_a_letter_does_not_match(self) -> None:
+        for cell in ("C12X", "G20x", "NG14D"):
+            with self.subTest(cell=cell):
+                extra = f"\n| Ref | Note |\n|---|---|\n| a | {cell} |\n"
+                self.assertEqual(self.check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, extra)}), [])
+
+    def test_a_line_with_a_bar_that_does_not_start_with_one_fails(self) -> None:
+        rows = [*REQUIREMENT_ROWS, "RQ-OPS-01 | Changes are specified first | decided | D2 | review |"]
+        found = self.run_check({REQ_DOC: requirement_file(rows)})
+        messages = [item[3] for item in found]
+        self.assertEqual(set(codes(found)), {(REQ_DOC, 13, "I")})
+        self.assertTrue(any("a line with a | must be a table line starting with |" in m for m in messages), messages)
+        self.assertTrue(any("a blank line must follow a table" in m for m in messages), messages)
+
+    def test_a_pointer_that_is_neither_the_home_title_nor_pointer_fails_for_c_g_and_ng(self) -> None:
+        cases = (
+            (0, "| C1 | Something else | decided | constraints.md C1; D1 | review |"),
+            (3, "| G1 | Something else | built | objectives.md G1 | review |"),
+            (4, "| NG1 | Something else | built | objectives.md non-goals; D1 | review |"),
+        )
+        for index, row in cases:
+            with self.subTest(row=row):
+                self.assert_row_fails(rows_with(index, row), index, "neither the home title")
+
+    def test_a_c_cell_equal_to_a_home_title_with_a_digit_fails(self) -> None:
+        row = "| C4 | Listen on 127.0.0.1 only | built | constraints.md C4 | review |"
+        self.assert_row_fails(rows_with(2, row), 2, "digit")
+
+    def test_a_digit_in_a_statement_fails(self) -> None:
+        self.assert_row_fails(rows_with(6, data_row(statement="The page shows 1 reading")), 6, "holds a digit")
+
+    def test_a_source_with_no_map_document_and_no_decision_fails(self) -> None:
+        self.assert_row_fails(rows_with(6, data_row(source="nowhere; D99")), 6, "D99")
+
+    def test_an_unknown_md_in_source_fails(self) -> None:
+        self.assert_row_fails(rows_with(6, data_row(source="unknown.md; D2")), 6, "unknown.md")
+
+    def test_a_status_outside_the_list_fails(self) -> None:
+        self.assert_row_fails(rows_with(6, data_row(status="maybe")), 6, "maybe")
+
+    def test_superseded_by_naming_no_row_fails(self) -> None:
+        self.assert_row_fails(rows_with(6, data_row(status="superseded by RQ-DATA-99")), 6, "RQ-DATA-99")
+
+    def test_a_decorated_id_that_repeats_a_bare_id_is_also_a_duplicate(self) -> None:
+        row = "| **RQ-DATA-01** | The page shows one reading from the firmware | proposed | D2; C1 | planned: tests/test_sample.py; review |"
+        found = self.run_check({REQ_DOC: requirement_file(rows_with(0, row))})
+        messages = [item[3] for item in found]
+        self.assertTrue(any("an id is written bare" in message for message in messages), messages)
+        self.assertTrue(any("duplicate id" in message for message in messages), messages)
+
+    def test_a_duplicate_id_fails(self) -> None:
+        duplicate = "| C1 | Standard library only, nothing from the internet | decided | constraints.md C1; D1 | review |"
+        self.assert_row_fails([*REQUIREMENT_ROWS, duplicate], 7, "duplicate id")
+
+    def test_a_bad_id_fails(self) -> None:
+        self.assert_row_fails(rows_with(6, data_row().replace("RQ-DATA-01", "RQ-XYZ-01")), 6, "RQ-XYZ-01")
+
+    def test_an_empty_status_fails(self) -> None:
+        self.assert_row_fails(rows_with(6, data_row(status="")), 6, "Status is empty")
+
+    def test_an_empty_verified_by_fails(self) -> None:
+        self.assert_row_fails(rows_with(6, data_row(verified="")), 6, "Verified by is empty")
+
+    def test_a_row_with_four_cells_fails(self) -> None:
+        row = "| RQ-DATA-01 | The page shows one reading from the firmware | decided | D2 |"
+        self.assert_row_fails(rows_with(6, row), 6, "4 cells")
+
+    def test_a_retired_row_with_a_digit_passes(self) -> None:
+        row = "| NG2 | Moved to 2 places | retired | objectives.md non-goals | review |"
+        self.assertEqual(self.check({REQ_DOC: requirement_file(rows_with(5, row))}), [])
+
+    def test_notes_in_parentheses_are_ignored(self) -> None:
+        row = (
+            "| C2 | Pointer: constraints.md C2 | built | constraints.md C2 "
+            "| ScriptRunTests.test_help_states_the_rules (note: 3 cases) |"
+        )
+        self.assertEqual(self.check({REQ_DOC: requirement_file(rows_with(1, row))}), [])
+
+    def test_two_area_tables_are_both_read(self) -> None:
+        second = "\n## Data\n| Id | Statement or pointer | Status | Source | Verified by |\n|---|---|---|---|---|\n"
+        good = "| RQ-DATA-02 | The page shows one reading | decided | D2 | review |\n"
+        bad = "| RQ-DATA-02 | The page shows one reading | decided | D2 | NoSuchTest.test_page |\n"
+        self.assertEqual(self.check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, second + good)}), [])
+        found = self.run_check({REQ_DOC: requirement_file(REQUIREMENT_ROWS, second + bad)})
+        self.assertEqual(codes(found), [(REQ_DOC, 17, "I")])
+
+    def test_a_table_header_that_differs_fails(self) -> None:
+        text = requirement_file(REQUIREMENT_ROWS).replace("| Id | Statement or pointer |", "| Id | Statement |", 1)
+        self.assertEqual(codes(self.run_check({REQ_DOC: text})), [(REQ_DOC, 4, "I")])
+
+    def test_a_required_header_without_a_separator_fails(self) -> None:
+        text = requirement_file(REQUIREMENT_ROWS).replace("|---|---|---|---|---|\n", "", 1)
+        found = self.run_check({REQ_DOC: text})
+        self.assertIn((REQ_DOC, 4, "I"), codes(found))
+        self.assertTrue(any("not followed by a separator line" in item[3] for item in found))
+        # With no separator the header and every row are outside a table, so each of their lines is a finding too.
+        self.assertEqual(set(codes(found)), {(REQ_DOC, line, "I") for line in range(4, 12)})
+
+
+class DecisionRecordTests(FixtureCase):
+    """Rule J through check_root: decision headings count up from D1 across decisions.md and decisions-2.md, and a Status
+    line is the last non-blank line of its record and reads in one of the three forms."""
+
+    base = REQUIREMENT_BASE
+
+    def test_a_good_pair_passes(self) -> None:
+        self.assertEqual(self.check(), [])
+
+    def test_a_duplicate_decision_number_fails(self) -> None:
+        text = "# Decisions 2\n\n## D2. Again\n\nText.\n"
+        self.assertEqual(self.check({DECISION_2_DOC: text}), [(DECISION_2_DOC, 3, "J")])
+
+    def test_an_out_of_order_decision_number_fails(self) -> None:
+        text = "# Decisions\n\n## D1. First\n\nText.\n\n## D3. Third\n\nText.\n\n## D2. Second\n\nText.\n"
+        index = REQUIREMENT_INDEX.replace("| [decisions 2](decisions-2.md) | Why |\n", "")
+        changes = {DECISION_DOC: text, DECISION_2_DOC: None, INDEX: index}
+        self.assertEqual(self.check(changes), [(DECISION_DOC, 7, "J"), (DECISION_DOC, 11, "J")])
+
+    def test_a_gap_in_the_decision_numbers_fails(self) -> None:
+        text = "# Decisions 2\n\n## D4. Skipped\n\nText.\n"
+        self.assertEqual(self.check({DECISION_2_DOC: text}), [(DECISION_2_DOC, 3, "J")])
+
+    def test_a_status_line_that_is_not_last_fails(self) -> None:
+        text = "# Decisions 2\n\n## D3. A later decision\n\nStatus: built\n\nText after.\n"
+        self.assertEqual(self.check({DECISION_2_DOC: text}), [(DECISION_2_DOC, 5, "J")])
+
+    def test_an_unknown_status_form_fails(self) -> None:
+        text = "# Decisions 2\n\n## D3. A later decision\n\nText.\nStatus: done\n"
+        self.assertEqual(self.check({DECISION_2_DOC: text}), [(DECISION_2_DOC, 6, "J")])
+
+    def test_superseded_by_a_missing_decision_fails(self) -> None:
+        text = "# Decisions 2\n\n## D3. A later decision\n\nText.\nStatus: superseded by D99\n"
+        self.assertEqual(self.check({DECISION_2_DOC: text}), [(DECISION_2_DOC, 6, "J")])
+
+    def test_superseded_by_an_existing_decision_passes(self) -> None:
+        text = "# Decisions 2\n\n## D3. A later decision\n\nText.\nStatus: superseded by D1\n"
+        self.assertEqual(self.check({DECISION_2_DOC: text}), [])
+
+    def test_an_unresolved_decision_ref_in_a_requirement_source_fails(self) -> None:
+        found = self.run_check({REQ_DOC: requirement_file(rows_with(6, data_row(source="D99; C1")))})
+        self.assertEqual(set(codes(found)), {(REQ_DOC, 12, "I")})
+        self.assertTrue(any("D99" in item[3] for item in found))
+
+    def test_a_malformed_heading_with_a_number_counts_in_the_sequence(self) -> None:
+        text = "# Decisions 2\n\n## D3 Third\n\nText.\n\n## D4. Fourth\n\nText.\n"
+        self.assertEqual(self.check({DECISION_2_DOC: text}), [(DECISION_2_DOC, 3, "J")])
+        text = "# Decisions 2\n\n## D35 Title\n\nText.\n\n## D36. Next\n\nText.\n"
+        self.assertEqual(self.check({DECISION_2_DOC: text}), [(DECISION_2_DOC, 3, "J")])
+
+    def test_a_malformed_decision_heading_fails_and_its_status_is_still_read(self) -> None:
+        for heading in ("D35 Title", "D35.Title", "D0. Zero", "D035. Title"):
+            with self.subTest(heading=heading):
+                text = f"# Decisions 2\n\n## {heading}\n\nText.\n"
+                found = self.run_check({DECISION_2_DOC: text})
+                self.assertEqual(codes(found), [(DECISION_2_DOC, 3, "J")])
+                self.assertIn("not a decision heading of the form ## D<n>. <title>", found[0][3])
+        text = "# Decisions 2\n\n## D35 Title\n\nText.\nStatus: done\n"
+        self.assertEqual(self.check({DECISION_2_DOC: text}), [(DECISION_2_DOC, 3, "J"), (DECISION_2_DOC, 6, "J")])
+
+    def test_a_line_that_only_looks_like_a_status_line_fails(self) -> None:
+        for line in ("status: done", "  Status: built"):
+            with self.subTest(line=line):
+                text = f"# Decisions 2\n\n## D3. A later decision\n\nText.\n{line}\n"
+                found = self.run_check({DECISION_2_DOC: text})
+                self.assertEqual(codes(found), [(DECISION_2_DOC, 6, "J")])
+                self.assertIn("Status line must start the line as Status:", found[0][3])
+
+
+class RequirementDiffTests(FixtureCase):
+    """Rule K through check_root with a fake git runner. The base copies are the good table and an empty history."""
+
+    base = REQUIREMENT_BASE
+    copies: Mapping[str, str] = {REQ_DOC: REQUIREMENT_GOOD, HISTORY_DOC: "# Requirement history\n"}
+
+    def diff(
+        self,
+        changes: Mapping[str, str | None] | None = None,
+        copies: Mapping[str, str] | None = None,
+        ref: str | None = "main",
+        calls: list[list[str]] | None = None,
+        rev_code: int = 0,
+        error: BaseException | None = None,
+        ls_code: int = 0,
+    ) -> tuple[list[hc.Finding], list[str]]:
+        self.build(changes)
+        notes: list[str] = []
+        run = git_fake(
+            self.copies if copies is None else copies, rev_code=rev_code, calls=calls, error=error, ls_code=ls_code
+        )
+        return hc.check_root(self.root, base_ref=ref, run=run, notes=notes), notes
+
+    def test_a_changed_statement_without_a_dated_entry_fails(self) -> None:
+        found, _ = self.diff({REQ_DOC: requirement_file(rows_with(6, data_row(statement=THERMAL_STATEMENT)))})
+        self.assertEqual(codes(found), [(REQ_DOC, 12, "K")])
+        self.assertIn("RQ-DATA-01", found[0][3])
+
+    def test_a_changed_statement_with_a_dated_entry_passes(self) -> None:
+        history = (
+            "# Requirement history\n\n## RQ-DATA-01 The page shows one reading\n"
+            "- 2026-12-13, D2, issue #7. The reading source changed.\n"
+        )
+        found, _ = self.diff({REQ_DOC: requirement_file(rows_with(6, data_row(statement=THERMAL_STATEMENT))), HISTORY_DOC: history})
+        self.assertEqual(found, [])
+
+    def test_an_entry_already_in_the_base_does_not_cover_a_new_change(self) -> None:
+        history = "# Requirement history\n\n## RQ-DATA-01 The page shows one reading\n- 2026-12-01, D2, issue #7. First.\n"
+        changed = requirement_file(rows_with(6, data_row(statement=THERMAL_STATEMENT)))
+        found, _ = self.diff({REQ_DOC: changed, HISTORY_DOC: history}, copies={REQ_DOC: REQUIREMENT_GOOD, HISTORY_DOC: history})
+        self.assertEqual(codes(found), [(REQ_DOC, 12, "K")])
+
+    def test_a_changed_pointer_cell_without_a_dated_entry_fails(self) -> None:
+        row = "| C2 | Pointer: constraints.md C3 | built | constraints.md C2 | ScriptRunTests.test_help_states_the_rules |"
+        found, _ = self.diff({REQ_DOC: requirement_file(rows_with(1, row))})
+        self.assertEqual(codes(found), [(REQ_DOC, 7, "K")])
+
+    def test_a_row_that_becomes_superseded_or_retired_without_a_dated_entry_fails(self) -> None:
+        for status in ("superseded", "superseded by NG1", "retired"):
+            with self.subTest(status=status):
+                row = data_row(status=status, verified="review")
+                found, _ = self.diff({REQ_DOC: requirement_file(rows_with(6, row))})
+                self.assertEqual(codes(found), [(REQ_DOC, 12, "K")])
+
+    def test_a_move_to_built_alone_passes(self) -> None:
+        row = data_row(status="built", verified="HttpRoutesTest.test_page_is_served; review")
+        found, _ = self.diff({REQ_DOC: requirement_file(rows_with(6, row))})
+        self.assertEqual(found, [])
+
+    def test_a_removed_id_fails(self) -> None:
+        rows = REQUIREMENT_ROWS[:5] + REQUIREMENT_ROWS[6:]
+        found, _ = self.diff({REQ_DOC: requirement_file(rows)})
+        self.assertEqual(codes(found), [(REQ_DOC, 1, "K")])
+        self.assertIn("NG2 is missing", found[0][3])
+
+    def test_a_new_id_passes(self) -> None:
+        row = "| RQ-OPS-01 | Changes are specified first | decided | D2 | review |"
+        found, _ = self.diff({REQ_DOC: requirement_file([*REQUIREMENT_ROWS, row])})
+        self.assertEqual(found, [])
+
+    def test_a_bullet_in_another_date_format_does_not_count(self) -> None:
+        history = "# Requirement history\n\n## RQ-DATA-01 The page shows one reading\n- 2026/12/13, D2, issue #7. Changed.\n"
+        found, _ = self.diff({REQ_DOC: requirement_file(rows_with(6, data_row(statement=THERMAL_STATEMENT))), HISTORY_DOC: history})
+        self.assertEqual(codes(found), [(REQ_DOC, 12, "K")])
+
+    def test_a_missing_base_copy_passes_with_its_note(self) -> None:
+        found, notes = self.diff({REQ_DOC: requirement_file(rows_with(6, data_row(statement=THERMAL_STATEMENT)))}, copies={})
+        self.assertEqual(found, [])
+        self.assertIn("note: base comparison: origin/main has no requirements.md, every id is new", notes)
+
+    def test_a_base_ref_that_git_cannot_find_is_a_finding(self) -> None:
+        found, _ = self.diff(rev_code=1)
+        self.assertEqual(codes(found), [(REQ_DOC, 1, "K")])
+        self.assertIn("the branch name may be wrong", found[0][3])
+        self.assertIn("the checkout needs fetch-depth: 0", found[0][3])
+
+    def test_an_invalid_ref_is_a_finding_and_git_is_not_run(self) -> None:
+        calls: list[list[str]] = []
+        found, _ = self.diff(ref="-main", calls=calls)
+        self.assertEqual(codes(found), [(REQ_DOC, 1, "K")])
+        self.assertEqual(calls, [])
+
+    def test_no_base_ref_prints_the_skip_note(self) -> None:
+        self.build()
+        notes: list[str] = []
+        self.assertEqual(hc.check_root(self.root, notes=notes), [])
+        self.assertIn(NOTE_SKIPPED, notes)
+
+    def test_a_comparison_prints_how_many_ids_it_compared(self) -> None:
+        found, notes = self.diff()
+        self.assertEqual(found, [])
+        self.assertIn("note: base comparison against origin/main: 7 ids compared", notes)
+
+    def test_a_deleted_requirement_table_removes_every_base_id(self) -> None:
+        found, notes = self.diff({REQ_DOC: None})
+        base_ids = ("C1", "C2", "C4", "G1", "NG1", "NG2", "RQ-DATA-01")
+        self.assertEqual(sorted(codes(found)), sorted([(REQ_DOC, 1, "K")] * len(base_ids)))
+        for row_id in base_ids:
+            self.assertTrue(any(item[3].startswith(f"{row_id} is missing") for item in found), row_id)
+        self.assertIn("note: base comparison against origin/main: 7 ids compared", notes)
+        self.assertFalse(any("requirement checks skipped" in line for line in notes), notes)
+
+    def test_a_deleted_requirement_table_with_no_base_table_passes_with_the_note(self) -> None:
+        found, notes = self.diff({REQ_DOC: None}, copies={})
+        self.assertEqual(found, [])
+        self.assertIn("note: requirement checks skipped: harness/architecture/requirements.md is absent", notes)
+        self.assertFalse(any("base comparison" in line for line in notes), notes)
+
+    def test_a_failed_ls_tree_is_a_finding_and_never_every_id_is_new(self) -> None:
+        changed = {REQ_DOC: requirement_file(rows_with(6, data_row(statement=THERMAL_STATEMENT)))}
+        found, notes = self.diff(changed, ls_code=128)
+        self.assertEqual(codes(found), [(REQ_DOC, 1, "K")])
+        self.assertIn("could not list origin/main", found[0][3])
+        self.assertFalse(any("every id is new" in line for line in notes), notes)
+
+    def test_the_base_is_listed_with_ls_tree_and_never_probed_with_cat_file(self) -> None:
+        calls: list[list[str]] = []
+        self.diff(calls=calls)
+        self.assertIn(["ls-tree", "--name-only", "origin/main", "--", REQ_DOC], calls)
+        self.assertFalse(any(call[0] == "cat-file" for call in calls), calls)
+
+    def test_a_git_timeout_is_a_finding(self) -> None:
+        found, _ = self.diff(error=subprocess.TimeoutExpired(["git"], 30))
+        self.assertEqual(codes(found), [(REQ_DOC, 1, "K")])
+        self.assertIn("timed out", found[0][3])
+
+    def test_the_comparison_is_a_pure_function_of_the_texts(self) -> None:
+        changed = requirement_file(rows_with(6, data_row(statement=THERMAL_STATEMENT)))
+        self.assertEqual(codes(hc.rule_k(changed, REQUIREMENT_GOOD, None, None)), [(REQ_DOC, 12, "K")])
+        self.assertEqual(hc.rule_k(changed, None, None, None), [])
+
+    def test_run_git_starts_git_with_an_argument_list_no_shell_and_a_timeout(self) -> None:
+        done = subprocess.CompletedProcess([], 0, "out", "")
+        with mock.patch("subprocess.run", return_value=done) as run:
+            result = hc.run_git(["show", "origin/main:x"], self.root)
+        self.assertEqual(result, (0, "out"))
+        args, kwargs = run.call_args
+        self.assertEqual(args[0], ["git", "show", "origin/main:x"])
+        self.assertIs(kwargs.get("shell", False), False)
+        self.assertEqual((kwargs["cwd"], kwargs["timeout"]), (self.root, hc.GIT_TIMEOUT))
+
+    def test_a_base_ref_with_two_dots_is_refused(self) -> None:
+        for ref in ("a..b", "main..x"):
+            with self.subTest(ref=ref):
+                self.assertIsNotNone(hc.ref_problem(ref))
+        self.assertIsNone(hc.ref_problem("release/1.2"))
+
+
+class MissingFileTests(FixtureCase):
+    """A missing requirement table, history file or decisions-2.md: the reason is a note, and the check passes."""
+
+    base = REQUIREMENT_BASE
+
+    def test_an_absent_requirement_table_prints_the_reason_and_passes(self) -> None:
+        self.build({REQ_DOC: None})
+        notes: list[str] = []
+        self.assertEqual(hc.check_root(self.root, notes=notes), [])
+        self.assertIn("note: requirement checks skipped: harness/architecture/requirements.md is absent", notes)
+
+    def test_main_exits_0_with_empty_stdout_and_the_reason_on_stderr(self) -> None:
+        self.build({REQ_DOC: None})
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = hc.main(["--root", str(self.root)], environ={})
+        self.assertEqual((code, out.getvalue()), (0, ""))
+        self.assertIn("note: requirement checks skipped", err.getvalue())
+
+    def test_an_absent_history_file_counts_as_no_entries(self) -> None:
+        self.build({REQ_DOC: requirement_file(rows_with(6, data_row(statement=THERMAL_STATEMENT))), HISTORY_DOC: None})
+        found = hc.check_root(self.root, base_ref="main", run=git_fake({REQ_DOC: REQUIREMENT_GOOD}))
+        self.assertEqual(codes(found), [(REQ_DOC, 12, "K")])
+
+    def test_an_absent_decisions_2_reads_only_decisions_md(self) -> None:
+        index = REQUIREMENT_INDEX.replace("| [decisions 2](decisions-2.md) | Why |\n", "")
+        self.assertEqual(self.check({INDEX: index, DECISION_2_DOC: None}), [])
+        found = self.run_check(
+            {INDEX: index, DECISION_2_DOC: None, REQ_DOC: requirement_file(rows_with(6, data_row(source="D3; C1")))}
+        )
+        self.assertEqual(set(codes(found)), {(REQ_DOC, 12, "I")})
+
+
+class CellSplitTests(unittest.TestCase):
+    """table_cells: a bar preceded by a backslash stays in its cell, as GitHub reads it. The non-goal ids read the same
+    split."""
+
+    def test_an_escaped_bar_does_not_split_a_cell(self) -> None:
+        self.assertEqual(hc.table_cells("| a \\| b | c |"), ["a \\| b", "c"])
+
+    def test_bare_bars_split_and_the_end_bars_go(self) -> None:
+        self.assertEqual(hc.table_cells("| a | b |"), ["a", "b"])
+
+    def test_a_row_ending_in_an_escaped_bar_keeps_that_bar_in_its_last_cell(self) -> None:
+        self.assertEqual(hc.table_cells("| a | b \\|"), ["a", "b \\|"])
+
+    def test_a_non_goal_with_an_escaped_bar_is_read_as_one_home(self) -> None:
+        text = "## Non-goals, and why\n| Not a goal | Why | Id |\n|---|---|---|\n| a \\| b | x | NG1 |\n"
+        self.assertEqual(hc.non_goal_homes(text), {"NG1": "a \\| b"})
+
+
+class VerifiedByTests(unittest.TestCase):
+    """Rule I's Verified by cell as plain text: a `;` splits only outside parentheses, a note in parentheses is not read,
+    and parentheses that do not balance are a finding."""
+
+    def reasons(self, verified: str, status: str = "decided") -> list[str]:
+        return hc.verified_reasons(status, verified, frozenset({"C1"}), frozenset(), frozenset({"ReplayTest"}))
+
+    def test_a_semicolon_inside_a_note_does_not_split_the_cell(self) -> None:
+        self.assertEqual(self.reasons("ReplayTest (note: a; b)"), [])
+
+    def test_nested_notes_are_removed(self) -> None:
+        self.assertEqual(self.reasons("ReplayTest (note (a) and (b))"), [])
+
+    def test_an_entry_that_is_none_of_the_kinds_is_quoted_raw(self) -> None:
+        self.assertIn(r"Verified by entry `review \| ok` is none of the five kinds", self.reasons(r"review \| ok"))
+
+    def test_unbalanced_parentheses_are_a_finding(self) -> None:
+        for verified in ("ReplayTest (note", "ReplayTest (note))"):
+            with self.subTest(verified=verified):
+                self.assertEqual(self.reasons(verified), ["Verified by has parentheses that do not balance"])
+
+
+class DatedBulletTests(unittest.TestCase):
+    """Rule K's dated bullets: a top-level `- ` item that starts with a real ISO date, followed by the end of the line, a
+    space, a comma or a full stop. Nested items and other date forms do not count."""
+
+    def count(self, line: str) -> int:
+        return hc.dated_entries(f"## RQ-DATA-01 The page shows one reading\n{line}\n").get("RQ-DATA-01", 0)
+
+    def test_a_real_date_then_a_boundary_counts(self) -> None:
+        for line in ("- 2026-12-13, D33.", "- 2026-12-13 Changed.", "- 2026-12-13.", "- 2026-12-13"):
+            with self.subTest(line=line):
+                self.assertEqual(self.count(line), 1)
+
+    def test_an_impossible_or_longer_date_does_not_count(self) -> None:
+        for line in ("- 2026-13-45", "- 2026-12-130", "- 2026-12-13x", "- 2026-02-29", "- 2026/12/13, D2."):
+            with self.subTest(line=line):
+                self.assertEqual(self.count(line), 0)
+
+    def test_a_nested_bullet_does_not_count(self) -> None:
+        self.assertEqual(self.count("  - 2026-12-13, D2."), 0)
+
+    def test_a_bullet_inside_a_fenced_block_does_not_count(self) -> None:
+        text = (
+            "# Requirement history\n\n## RQ-DATA-01 The page shows one reading\n"
+            "```\n- 2026-12-13, D2.\n```\n- 2026-12-14, D3.\n"
+        )
+        self.assertEqual(hc.dated_entries(text), {"RQ-DATA-01": 1})
+
 
 class CommandLineTests(FixtureCase):
     """Exit 0 with no output; exit 1 with one line per finding: file, line, rule letter and reason."""
@@ -810,12 +1746,30 @@ class CommandLineTests(FixtureCase):
     def run_main(self, argv: Sequence[str]) -> tuple[int, str]:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = hc.main(argv)
+            code = hc.main(argv, environ={})
         return code, out.getvalue()
 
     def test_a_clean_tree_exits_0_with_no_output(self) -> None:
         self.build()
         self.assertEqual(self.run_main(["--root", str(self.root)]), (0, ""))
+
+    def test_an_ambient_github_base_ref_is_not_read_when_the_environment_is_given(self) -> None:
+        self.build()
+        with mock.patch.dict("os.environ", {"GITHUB_BASE_REF": "main"}), mock.patch("subprocess.run") as run:
+            result = self.run_main(["--root", str(self.root)])
+        self.assertEqual(result, (0, ""))
+        run.assert_not_called()
+
+    def test_main_passes_github_base_ref_to_rule_k_and_runs_git_for_origin_main(self) -> None:
+        self.build()
+        out = io.StringIO()
+        failed = subprocess.CompletedProcess([], 1, "", "")
+        with contextlib.redirect_stdout(out), mock.patch("subprocess.run", return_value=failed) as run:
+            code = hc.main(["--root", str(self.root)], environ={"GITHUB_BASE_REF": "main"})
+        expected = ["git", "rev-parse", "--verify", "--quiet", "origin/main^{commit}"]
+        self.assertEqual([call.args[0] for call in run.call_args_list], [expected])
+        self.assertEqual(code, 1)
+        self.assertIn(f"{hc.REQUIREMENTS}:1: K base origin/main not found", out.getvalue())
 
     def test_a_finding_exits_1_and_prints_one_line(self) -> None:
         self.build({OBJECTIVES: "x\n" * 161})
@@ -823,6 +1777,14 @@ class CommandLineTests(FixtureCase):
             self.run_main(["--root", str(self.root)]),
             (1, f"{OBJECTIVES}:161: A 161 lines, the limit is 160\n"),
         )
+
+    def test_without_github_base_ref_the_skip_note_goes_to_stderr_and_stdout_stays_empty(self) -> None:
+        self.build()
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = hc.main(["--root", str(self.root)], environ={})
+        self.assertEqual((code, out.getvalue()), (0, ""))
+        self.assertIn(NOTE_SKIPPED, err.getvalue())
 
 
 class ConstantsTests(unittest.TestCase):
@@ -839,7 +1801,7 @@ class ConstantsTests(unittest.TestCase):
         others_match = re.search(r"others (\d+)", others)
         assert page_match is not None and long_match is not None and others_match is not None
         long_names = re.findall(r"`([^`]+)`", long_part)
-        self.assertEqual(len(long_names), 5)
+        self.assertEqual(len(long_names), 6)
         self.assertEqual(int(page_match.group(1)), hc.INDEX_LINE_LIMIT)
         self.assertEqual(int(long_match.group(1)), hc.LONG_LINE_LIMIT)
         self.assertEqual(int(others_match.group(1)), hc.DEFAULT_LINE_LIMIT)
@@ -847,7 +1809,9 @@ class ConstantsTests(unittest.TestCase):
 
 
 class StandardLibraryTests(unittest.TestCase):
-    """The script imports the standard library only, and none of the network or process modules. It reads its own source."""
+    """The script imports the standard library only, and none of the network or socket modules. Its one process is git,
+    for rule K: the name subprocess may be used only inside run_git and git, which an ast test checks. It reads its own
+    source."""
 
     def test_only_standard_library_modules_are_imported(self) -> None:
         tree = ast.parse(SCRIPT.read_text(encoding="utf-8"))
@@ -859,7 +1823,20 @@ class StandardLibraryTests(unittest.TestCase):
                 modules.add(node.module.split(".")[0])
         self.assertTrue(modules)
         self.assertEqual(modules - set(sys.stdlib_module_names), set())
-        self.assertEqual(modules & {"socket", "subprocess", "urllib", "http", "ssl"}, set())
+        self.assertEqual(modules & {"socket", "urllib", "http", "ssl"}, set())
+
+    def test_subprocess_is_used_only_by_the_git_reader(self) -> None:
+        tree = ast.parse(SCRIPT.read_text(encoding="utf-8"))
+        parents: dict[ast.AST, ast.AST] = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+        owners: list[str] = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and node.id == "subprocess":
+                owner: ast.AST = node
+                while owner in parents and not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    owner = parents[owner]
+                owners.append(owner.name if isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>")
+        self.assertIn("run_git", owners)
+        self.assertEqual(set(owners) - {"run_git", "git"}, set(), owners)
 
 
 class RealRepositoryTests(unittest.TestCase):

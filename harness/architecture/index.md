@@ -61,6 +61,7 @@ All "test_..." names are files in `tests/` or `devtools/`. "Browser" means the [
 | Chart, state or helper code in a marked page region (state data, number helpers, small helpers, chart and state, sample lookup, format interval) | [dashboard](dashboard.md), [testing](testing.md#windows-tests) | `live_resource_monitor/static/index.html`: the region, keeping both marker lines | `node --test tests/page_logic.test.js` (with Node.js); [browser checklist](testing.md#browser-checklist) |
 | The publishing checks: the repo guard for personal and local-only text | [developer tools](devtools.md), [constraints](constraints.md) (C14) | `devtools/repo_guard.py`; its hook entries in `.pre-commit-config.yaml` | `devtools/test_repo_guard.py`; a hook run |
 | A harness document: its lines, links, paths or ids | [keeping these documents true](#keeping-these-documents-true) | `devtools/harness_check.py` | `test_harness_check`; `python devtools/harness_check.py` |
+| A decision record | [decisions](decisions.md) | `decisions.md`, `decisions-2.md` | the harness check ([testing](testing.md#document-checks)) |
 | Choosing or starting a ticket | [work plan](work-plan.md), [issue status](issue-status.md) | The issue's GitHub status | The status reads back as set |
 
 ## Rules that must never break
@@ -85,4 +86,4 @@ Full text, reasons and tests: [constraints](constraints.md).
   `python -c "from live_resource_monitor.thresholds import default_config; print(default_config())"`.
 - Where a document and the code disagree, the code shows what happens. Say so, then fix the document, or the code
   if it breaks a rule.
-- Line limits: this page 110; `limits.md`, `protocol.md`, `modules.md`, `data-sources.md`, `testing.md` 220; others 160.
+- Line limits: this page 110; `limits.md`, `protocol.md`, `modules.md`, `data-sources.md`, `testing.md`, `devtools.md` 220; others 160.

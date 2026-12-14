@@ -154,9 +154,11 @@ Say which of these you did not do. Demo mode does not measure the cost of real c
 ```powershell
 python devtools/harness_check.py
 ```
-Run from the project root. Exit 0 with no output means no finding; each finding prints `<file>:<line>: <rule> <reason>`.
+Run from the project root. Exit 0 with no output on stdout means no finding; notes go to stderr; each finding prints
+`<file>:<line>: <rule> <reason>` on stdout. Rule K runs only on a pull request (`GITHUB_BASE_REF` set): a deleted
+`requirements.md` removes every id, and the checkout needs `fetch-depth: 0`.
 The `checks` job of CI runs it as the step `Harness check`, after the developer tool tests. Its rules, one line each:
-- A. Line limits: `index.md` 110 lines; `limits.md`, `protocol.md`, `modules.md`, `data-sources.md` and `testing.md` 220; every other document of the set 160; `index.md` must have a document map with links.
+- A. Line limits: `index.md` 110 lines; `limits.md`, `protocol.md`, `modules.md`, `data-sources.md`, `testing.md` and `devtools.md` 220; every other document of the set 160; `index.md` must have a document map with links.
 - B. Internal ids: a ticket prefix followed by a digit, and the decision-log word in capitals, are findings on any line.
 - C. A backticked path with a slash exists from the project root; a glob matches a file; a token ending in a slash is a folder.
 - D. A link to a repository file, inline or a `[label]: target` definition, resolves with the same case, and its `#anchor` is a heading of that file; a link with a scheme is not fetched.
@@ -164,6 +166,9 @@ The `checks` job of CI runs it as the step `Harness check`, after the developer 
 - F. The spec form `spec.yml` (in `.github/ISSUE_TEMPLATE`) has its 13 `id` values in order; an empty form fails.
 - G. The pull request template `pull_request_template.md` (in `.github`) has its five reviewer lines.
 - H. Each requirement of `requirements-mcp.txt` and `requirements-e2e.txt` has `==` and a `--hash=sha256:` option.
+- I. `requirements.md`: each row of a requirement table, and each row whose first cell is an id (bare, any case), has five cells, a unique valid id, and a status, source and verification that match; a row, or a table header, that names an id anywhere without being one of those rows is a finding; a decorated id is a finding; a line right after a table's rows that does not start with `|` or heads another table, a `|` line after a blank line that ended a table, and a line with an unescaped bar outside backticks that does not start with `|` are findings; a backtick fence with a backtick in its info string is not a fence.
+- J. `decisions.md` and `decisions-2.md`: a `## ` heading that starts with D and a digit must be `## D<n>. <title>` (n from 1, no leading zero); decision numbers count up from D1; a line that only looks like a Status line (`status: done`, `  Status: built`) is a finding; a `Status:` line, if present, starts its line, is last in its record, and reads `built`, `decided, not built` or `superseded by D<n>`.
+- K. On a pull request (`GITHUB_BASE_REF` set): `origin/<base>` is listed with `git ls-tree`, and a failed git call is a finding; a base id may not vanish (a deleted `requirements.md` removes every id); a changed statement, pointer or closing status needs more top-level dated bullets (`- YYYY-MM-DD`, a real date) under its heading in `requirements-history.md` than the base has.
 
 The rules and their limits are in [developer tools](devtools.md).
 
