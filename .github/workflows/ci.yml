@@ -78,3 +78,73 @@ jobs:
 
       - name: Unit tests
         run: python -m pytest tests -v -rs
+
+  # Builds the demo image, runs the tests inside it, then checks its health and a clean stop.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build -t live-resource-monitor .
+
+      - name: Container tests
+        run: docker run --rm live-resource-monitor python -m pytest tests -v -rs -p no:cacheprovider
+
+      - name: Start demo container
+        run: docker run -d --name lrm-health live-resource-monitor
+
+      - name: Wait for healthy
+        id: health
+        run: |
+          for ((attempt = 1; attempt <= 12; attempt++)); do
+            if ! out=$(docker inspect --format '{{.State.Health.Status}} {{.State.Running}}' lrm-health); then
+              echo "::error::docker inspect failed for lrm-health"
+              exit 1
+            fi
+            read -r status running <<< "$out"
+            echo "Read $attempt of 12: status=$status running=$running"
+            if [ "$running" = "false" ]; then
+              echo "::error::Container stopped before it became healthy"
+              exit 1
+            fi
+            if [ "$status" = "unhealthy" ]; then
+              echo "::error::Health status is unhealthy"
+              exit 1
+            fi
+            if [ "$status" = "healthy" ]; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 12 ]; then
+              sleep 5
+            fi
+          done
+          echo "::error::Container did not turn healthy after 12 reads"
+          exit 1
+
+      - name: Stop and check exit code
+        id: stop
+        run: |
+          docker stop lrm-health
+          code=$(docker inspect --format '{{.State.ExitCode}}' lrm-health)
+          echo "Exit code: $code"
+          if [ "$code" != "0" ]; then
+            echo "::error::Container exit code is $code, expected 0"
+            exit 1
+          fi
+
+      - name: Container log
+        if: failure() && (steps.health.outcome == 'failure' || steps.stop.outcome == 'failure')
+        run: docker logs lrm-health
+
+      - name: Remove container
+        if: always()
+        run: |
+          if docker container inspect lrm-health >/dev/null 2>&1; then docker rm -f lrm-health; fi
