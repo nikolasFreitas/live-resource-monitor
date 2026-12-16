@@ -90,6 +90,10 @@ docker rm lrm-health
 ```
 The status starts as `starting` and should turn `healthy` after the first check (about 10 s); repeat the line.
 The exit code should be 0.
+CI runs the build, the container tests (with `-v -rs -p no:cacheprovider`) and this check as the `docker` job in
+`.github/workflows/ci.yml`. It reads the health status and whether the container is running every 5 s, at most
+12 times, and fails at once on `unhealthy` or a stopped container. The container must exit with code 0 after the
+stop. The job prints the container log when the health or stop step fails.
 
 ## Demo mode for UI checks
 ```powershell
