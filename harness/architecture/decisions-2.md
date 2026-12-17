@@ -46,3 +46,18 @@ Status: decided, not built
 Names, addresses and the account name are checked by a local check outside the repository, not by CI.
 Why: a published check would need the names inside the repository.
 Status: built
+
+## D35. The page can stop the monitor through POST /stop
+The page's Stop monitor button sends `POST /stop` with no body. The request is accepted only with an Origin of the page's own address (`127.0.0.1` or `localhost`, with the port), and it is refused when the monitor listens on `0.0.0.0`. A stop runs the same clean path as Ctrl+C. This loosens C5 by the owner's decision, since only GET worked before. The page's Start link uses a per-user link type, `live-resource-monitor:start`, which `install.cmd` registers.
+Why: a shortcut runs the monitor in a console window, so the page needs its own way to stop it. A browser always sends `Origin` on a POST, so other websites get 403, and a container port can be reached by other machines, so `0.0.0.0` is refused.
+Accepted risks:
+- The Origin check stops other websites, not programs on this PC: any local program can send `POST /stop`. This is
+  the same accepted risk as C4's "no login" ([C4](constraints.md#c4-listen-on-127001-only)): the stream and the
+  settings have no login either.
+- Any web page can navigate to `live-resource-monitor:start`. The browser's prompt is the only guard. A second start
+  while the monitor runs prints `Cannot listen on ...`, exits with code 1 and leaves the running monitor as it was.
+- The link always starts `monitor.cmd --no-browser`: port 8765, the default interval, no match server and the limits
+  file of the project folder. Nothing from the link is passed on.
+- `install.cmd /dir FOLDER` never changes the link type. `install.cmd /remove` removes the link only when it points at
+  this folder's `monitor.cmd`.
+Status: built

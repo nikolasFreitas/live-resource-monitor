@@ -1,7 +1,8 @@
 """Localhost HTTP and WebSocket server for the Live Resource Monitor. Standard library only.
 
 Serves one static page, two vendored library files, a health check and a WebSocket (RFC 6455) that streams the samples.
-Listens on 127.0.0.1, or on 0.0.0.0 in demo mode only. Every route is fixed; no file path is ever built from the URL.
+POST /stop asks the monitor to stop, from the page only. Listens on 127.0.0.1, or on 0.0.0.0 in demo mode only. Every
+route is fixed; no file path is ever built from the URL.
 """
 
 import asyncio
@@ -12,6 +13,7 @@ import logging
 import os
 import re
 import struct
+from collections.abc import Callable
 
 log = logging.getLogger("live_resource_monitor.server")
 
@@ -44,6 +46,7 @@ _VENDOR_FILES = {
 _REASONS = {
     101: "Switching Protocols",
     200: "OK",
+    202: "Accepted",
     400: "Bad Request",
     403: "Forbidden",
     404: "Not Found",
@@ -166,6 +169,11 @@ def _origins(port: int) -> tuple:
 
 def _csp(port: int) -> str:
     return _CSP.format(port=port)
+
+
+def _has_body(headers: dict, leftover: bytes) -> bool:
+    """True when the request has a body: a Transfer-Encoding, a Content-Length other than 0, or bytes past the head."""
+    return "transfer-encoding" in headers or headers.get("content-length", "0") != "0" or bool(leftover)
 
 
 def _response(status: int, body: bytes, content_type: str, extra=()) -> bytes:
@@ -316,7 +324,7 @@ class MonitorServer:
     """HTTP and WebSocket server on 127.0.0.1 (or on bind, one of LISTEN_ADDRESSES). Await start() once, stop() once."""
 
     def __init__(self, static_dir, hello, history, on_message, health, port: int = 8765, extra=None,
-                 bind: str = HOST) -> None:
+                 bind: str = HOST, on_stop=None) -> None:
         if bind not in LISTEN_ADDRESSES:
             raise ValueError(f"bind must be one of {', '.join(LISTEN_ADDRESSES)}")
         self._bind = bind
@@ -326,6 +334,9 @@ class MonitorServer:
         self._on_message = on_message  # (dict) -> dict | None, may raise ValueError
         self._health = health  # () -> dict
         self._extra = extra  # () -> list[dict] | None: queued after the history on connect, in one step
+        # () -> None, or None: without it POST /stop is refused (403). Never kept on 0.0.0.0: the stop is
+        # accepted only when the server listens on 127.0.0.1, whatever the caller passes.
+        self._on_stop: Callable[[], None] | None = on_stop if bind == HOST else None
         self.port = int(port)  # becomes the actual port after start()
         self._listener: asyncio.Server | None = None
         self._clients: set = set()
@@ -403,11 +414,23 @@ class MonitorServer:
 
     async def _serve(self, reader, writer) -> None:
         key = None
+        path = ""
         try:
             head, leftover = await asyncio.wait_for(_read_head(reader), HEAD_TIMEOUT_S)
             method, path, headers = _parse_head(head)
             if headers.get("host", "").lower() not in _host_names(self.port):
                 raise _Refuse(403)  # blocks DNS rebinding
+            if path == "/stop":
+                if method != "POST":
+                    raise _Refuse(405)  # the reply says Allow: POST
+                if headers.get("origin", "").lower() not in _origins(self.port):
+                    raise _Refuse(403)  # only the page of this monitor may stop it
+                if self._on_stop is None:
+                    raise _Refuse(403)  # no handler: the app listens on 0.0.0.0, or stopping is not wired up
+                if _has_body(headers, leftover):
+                    raise _Refuse(400)
+                await self._answer_stop(writer)
+                return
             if method != "GET":
                 raise _Refuse(405)
             if path == "/ws":
@@ -426,7 +449,7 @@ class MonitorServer:
             else:
                 raise _Refuse(404)
         except _Refuse as refusal:
-            await self._reply_status(writer, refusal.status)
+            await self._reply_status(writer, refusal.status, path)
             return
         except TimeoutError:
             return  # the head never finished: just close
@@ -453,11 +476,28 @@ class MonitorServer:
             log.exception("health check failed")
             raise _Refuse(500) from None
 
-    async def _reply_status(self, writer, status: int) -> None:
-        extra = ["Allow: GET"] if status == 405 else []
+    async def _reply_status(self, writer, status: int, path: str = "") -> None:
+        """A plain reply with a status. A 405 names the one method the path allows: POST for /stop, else GET."""
+        allow = "POST" if path == "/stop" else "GET"
+        extra = [f"Allow: {allow}"] if status == 405 else []
         body = _REASONS[status].encode("ascii")
         writer.write(_response(status, body, "text/plain; charset=utf-8", extra))
         await asyncio.wait_for(writer.drain(), SEND_TIMEOUT_S)
+
+    async def _answer_stop(self, writer) -> None:
+        """202 for an accepted POST /stop: sent and drained first, then on_stop() once. Its exception is logged.
+
+        With no handler nothing is sent: _serve answers 403 before it gets here.
+        """
+        on_stop = self._on_stop
+        if on_stop is None:
+            return
+        writer.write(_response(202, b'{"ok":true}', "application/json; charset=utf-8"))
+        await asyncio.wait_for(writer.drain(), SEND_TIMEOUT_S)
+        try:
+            on_stop()
+        except Exception:
+            log.exception("on_stop failed")
 
     async def _websocket(self, reader, writer, leftover: bytes, key: str) -> None:
         try:

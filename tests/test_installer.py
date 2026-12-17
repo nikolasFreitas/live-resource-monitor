@@ -5,8 +5,10 @@
 Each test runs a copy of install.cmd from a temporary project folder, never the real file. In every copy the two
 Windows folder lookups point at two temporary stand-in folders. A run with /dir writes only to the folder given, and
 the test checks that both stand-ins stay empty. A run without /dir writes to the stand-ins, so the test checks their
-exact contents and clears them. The copy's monitor.cmd is a stub that is never started. The real install.cmd is run
-only by tests/test_installer_e2e.py, and only on the GitHub-hosted runner.
+exact contents and clears them. The copy's monitor.cmd is a stub that is never started. Every run's link type goes to
+a throwaway key lrm-test-<hex> under Software, never to the real Classes key, and the test deletes it. Only runs
+without /dir register the link type; a run with /dir must leave it absent. The real install.cmd is run only by
+tests/test_installer_e2e.py, and only on the GitHub-hosted runner.
 """
 
 import ctypes
@@ -16,10 +18,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 
 if sys.platform != "win32":
     raise unittest.SkipTest("needs Windows: install.cmd is a Windows command file that makes Windows shortcuts")
+
+# Imported after the check, so other systems skip this file instead of failing on the import.
+import winreg  # noqa: E402 - imported after the Windows skip
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTALLER = ROOT / "install.cmd"
@@ -35,6 +41,17 @@ DESKTOP_LOOKUP = "[Environment]::GetFolderPath('Desktop')"
 PROGRAMS_VAR = "$env:LRM_TEST_PROGRAMS"
 DESKTOP_VAR = "$env:LRM_TEST_DESKTOP"
 DROPPED = "NODEFAULTCURRENTDIRECTORYINEXEPATH"
+CLASSES_ROOT = "HKCU:\\Software\\Classes"
+CLASSES_VAR = "$env:LRM_TEST_CLASSES"
+TEST_KEYS = "Software\\lrm-test-"
+LINK_NAME = "live-resource-monitor"
+LINK_REGISTERED = "Registered the link live-resource-monitor:start"
+LINK_REMOVED = "Removed the link live-resource-monitor:start"
+DIR_LINK_LINE = "The link type is not changed with /dir."
+OTHER_COPY_LINE = (
+    "The link live-resource-monitor:start belongs to another copy; it was left alone. "
+    "Run install.cmd here first to point it at this folder, then /remove."
+)
 SHORTCUT_READ = (
     "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LRM_LNK); "
     "$text=($s.TargetPath,$s.WorkingDirectory,$s.Arguments,$s.Description,$s.WindowStyle) -join [char]10; "
@@ -43,13 +60,15 @@ SHORTCUT_READ = (
 
 
 def installer_text(line_ending=None):
-    """The text of install.cmd with its two Windows folder lookups replaced by the test folders.
+    """The text of install.cmd with its two Windows folder lookups and its link type root replaced by test values.
     With line_ending, every line ending is that one."""
     text = INSTALLER.read_bytes().decode("ascii")
     assert text.count(PROGRAMS_LOOKUP) == 1, "install.cmd must have exactly one Start menu lookup"
     assert text.count(DESKTOP_LOOKUP) == 1, "install.cmd must have exactly one Desktop lookup"
+    assert text.count(CLASSES_ROOT) == 1, "install.cmd must have exactly one link type root"
     text = text.replace(PROGRAMS_LOOKUP, PROGRAMS_VAR).replace(DESKTOP_LOOKUP, DESKTOP_VAR)
-    assert PROGRAMS_LOOKUP not in text and DESKTOP_LOOKUP not in text
+    text = text.replace(CLASSES_ROOT, CLASSES_VAR)
+    assert PROGRAMS_LOOKUP not in text and DESKTOP_LOOKUP not in text and CLASSES_ROOT not in text
     if line_ending is not None:
         text = text.replace("\r\n", "\n").replace("\n", line_ending)
     return text
@@ -73,7 +92,7 @@ def make_project(folder, line_ending=None, home=None):
 
 
 def check_copy(script):
-    """Refuse to run the real install.cmd, or a copy whose two folder lookups were not replaced."""
+    """Refuse to run the real install.cmd, or a copy whose folder lookups or link type root were not replaced."""
     path = Path(script)
     if path.resolve() == INSTALLER.resolve():
         raise AssertionError("no test runs the real install.cmd")
@@ -82,12 +101,18 @@ def check_copy(script):
         raise AssertionError(f"{path} does not use both test folders")
     if PROGRAMS_LOOKUP in text or DESKTOP_LOOKUP in text:
         raise AssertionError(f"{path} still has a real Windows folder lookup")
+    if CLASSES_VAR not in text:
+        raise AssertionError(f"{path} does not use the test link type root")
+    if CLASSES_ROOT in text:
+        raise AssertionError(f"{path} still has the real link type root")
 
 
-def run_script(script, args, cwd, env):
-    """Run `script args` through cmd.exe, as a typed command does. Returns (return code, output).
-    Nothing is checked here: the caller decides what may run."""
-    command = f'"{CMD}" /d /s /c ""{script}" {args}"'
+def run_script(script, args, cwd, env, delayed=False):
+    """Run `script args` through cmd.exe, as a typed command does. With delayed, cmd.exe runs with delayed expansion
+    on (/v:on), as a user's own setting would. Returns (return code, output). Nothing is checked here: the caller
+    decides what may run."""
+    switches = "/d /v:on" if delayed else "/d"
+    command = f'"{CMD}" {switches} /s /c ""{script}" {args}"'
     proc = subprocess.Popen(
         command,
         stdout=subprocess.PIPE,
@@ -107,11 +132,11 @@ def run_script(script, args, cwd, env):
     return proc.returncode, out + err
 
 
-def run(script, args, cwd, env):
+def run(script, args, cwd, env, delayed=False):
     """Run a test copy of install.cmd through run_script. The args may or may not include /dir, but the script
     must pass check_copy, so the real install.cmd never runs here. A run that starts the stub monitor.cmd fails."""
     check_copy(script)
-    code, output = run_script(script, args, cwd, env)
+    code, output = run_script(script, args, cwd, env, delayed)
     if "STUB-MONITOR-STARTED" in output:
         raise AssertionError(f"the monitor.cmd stub was started: {args}")
     return code, output
@@ -140,9 +165,80 @@ def read_shortcut(path):
     return tuple(fields)
 
 
+def key_exists(subkey):
+    """True when a key under HKCU exists."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey):
+            return True
+    except FileNotFoundError:
+        return False
+
+
+def subkey_names(subkey):
+    """The names of the direct subkeys of a key under HKCU."""
+    names = []
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey) as key:
+        index = 0
+        while True:
+            try:
+                names.append(winreg.EnumKey(key, index))
+            except OSError:  # no more subkeys
+                return names
+            index += 1
+
+
+def read_link(subkey):
+    """The link key under HKCU as (default value, URL Protocol value, its type, command). The command is the
+    default value of shell\\open\\command. Raises FileNotFoundError when the key is absent."""
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey) as key:
+        default = winreg.QueryValueEx(key, "")[0]
+        protocol, kind = winreg.QueryValueEx(key, "URL Protocol")
+        with winreg.OpenKey(key, "shell\\open\\command") as command_key:
+            command = winreg.QueryValueEx(command_key, "")[0]
+    return default, protocol, kind, command
+
+
+def write_link_key(subkey, command):
+    """Write a link key under HKCU as another copy would register it: the default value and URL Protocol, and
+    shell\\open\\command with `command`, unless command is None. Only the throwaway keys under Software are written."""
+    if not subkey.startswith(TEST_KEYS):
+        raise AssertionError(f"refusing to write {subkey}")
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, subkey) as key:
+        winreg.SetValueEx(key, "", 0, winreg.REG_SZ, "URL:Live Resource Monitor")
+        winreg.SetValueEx(key, "URL Protocol", 0, winreg.REG_SZ, "")
+    if command is not None:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, subkey + "\\shell\\open\\command") as key:
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, command)
+
+
+def delete_test_key(subkey):
+    """Delete a key under HKCU with all its subkeys. A missing key is fine. Refuses any key outside the
+    throwaway lrm-test keys under Software, so no other key is touched."""
+    if not subkey.startswith(TEST_KEYS):
+        raise AssertionError(f"refusing to delete {subkey}")
+    if not key_exists(subkey):
+        return
+    for child in subkey_names(subkey):
+        delete_test_key(subkey + "\\" + child)
+    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, subkey)
+
+
+def link_lines(output):
+    """The lines of a run's output that talk about the link type, stripped. Shortcut paths are not matched."""
+    return [line.strip() for line in output.splitlines() if "the link" in line.lower()]
+
+
 def same(a, b):
-    """True when two paths name the same file or folder. Temporary folders may use 8.3 short names."""
+    """True when two paths name the same file or folder. On Windows realpath gives each existing path its long form,
+    so a path in 8.3 short form (as the runner's temporary folder is) and the long form a shortcut reads back match."""
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def short_form(path):
+    """The 8.3 short form of an existing path, or the path itself when Windows gives it no short name."""
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, len(buffer))
+    return buffer.value if length else str(path)
 
 
 def with_path(env, path):
@@ -181,6 +277,10 @@ class InstallerTest(unittest.TestCase):
         self.env = {key: value for key, value in os.environ.items() if key.upper() != DROPPED}
         self.env["LRM_TEST_PROGRAMS"] = self.programs.name
         self.env["LRM_TEST_DESKTOP"] = self.desktop.name
+        # The link type goes to a throwaway key under Software, never to the real Classes key. Each run has its own.
+        self.link_root = TEST_KEYS + uuid.uuid4().hex
+        self.env["LRM_TEST_CLASSES"] = "HKCU:\\" + self.link_root
+        self.addCleanup(delete_test_key, self.link_root)
 
     def tearDown(self):
         # tearDown runs before the cleanups registered in setUp, so both folders still exist here.
@@ -206,6 +306,27 @@ class InstallerTest(unittest.TestCase):
                     shutil.rmtree(path)
                 else:
                     os.remove(path)
+
+    def link_key(self):
+        """The link key of this test, as winreg names it (no HKCU: prefix)."""
+        return self.link_root + "\\" + LINK_NAME
+
+    def assert_link_registered(self, installer, monitor_cmd=None):
+        """The link key of this test runs monitor.cmd with --no-browser, and its command has no %1. monitor_cmd is the
+        monitor.cmd path the command must name; by default it is the copy's own monitor.cmd."""
+        if monitor_cmd is None:
+            monitor_cmd = f"{installer.parent}\\monitor.cmd"
+        default, protocol, kind, command = read_link(self.link_key())
+        self.assertEqual(default, "URL:Live Resource Monitor")
+        self.assertEqual(protocol, "")
+        self.assertEqual(kind, winreg.REG_SZ)
+        system_root = os.environ["SystemRoot"]
+        expected = f'"{system_root}\\System32\\cmd.exe" /d /v:off /c ""{monitor_cmd}" --no-browser"'
+        self.assertEqual(command, expected)
+        self.assertNotIn("%1", command)
+        self.assertEqual(subkey_names(self.link_key()), ["shell"])
+        self.assertEqual(subkey_names(self.link_key() + "\\shell"), ["open"])
+        self.assertEqual(subkey_names(self.link_key() + "\\shell\\open"), ["command"])
 
     def test_create_makes_the_shortcut(self):
         installer = self.new_project()
@@ -261,15 +382,19 @@ class InstallerTest(unittest.TestCase):
             self.assertEqual(Path(folder, name).read_bytes(), data, name)
 
     def test_project_folder_with_spaces_and_symbols(self):
-        installer = make_project(Path(self.temp_folder(), "a b & (c)"))
-        folder = self.temp_folder()
-        for _ in range(2):
-            code, output = run(installer, f'/dir "{folder}"', self.elsewhere, self.env)
-            self.assertEqual(code, 0, output)
-        self.assertEqual(os.listdir(folder), [NAME])
-        target, workdir = read_shortcut(Path(folder, NAME))[:2]
-        self.assertTrue(same(target, installer.parent / "monitor.cmd"), target)
-        self.assertTrue(same(workdir, installer.parent), workdir)
+        # The folder name has a "!" too: the registered command must keep the path exactly (the link runs with /v:off).
+        installer = make_project(Path(self.temp_folder(), "a b & (c) !x"))
+        try:
+            for _ in range(2):
+                code, output = run(installer, "", self.elsewhere, self.env)
+                self.assertEqual(code, 0, output)
+            self.assertEqual(os.listdir(self.programs.name), [NAME])
+            target, workdir = read_shortcut(Path(self.programs.name, NAME))[:2]
+            self.assertTrue(same(target, installer.parent / "monitor.cmd"), target)
+            self.assertTrue(same(workdir, installer.parent), workdir)
+            self.assert_link_registered(installer)
+        finally:
+            self.clear_stand_ins()
 
     def test_unknown_option_exits_2(self):
         installer = self.new_project()
@@ -390,12 +515,15 @@ class InstallerTest(unittest.TestCase):
         drive = os.path.splitdrive(str(project))[0]
         self.assertTrue(len(drive) == 2 and drive[1] == ":", str(project))
         installer = make_project(project, home=f"{drive}\\")
-        folder = self.temp_folder()
-        code, output = run(installer, f'/dir "{folder}"', self.elsewhere, self.env)
-        self.assertEqual(code, 0, output)
-        target, workdir = read_shortcut(Path(folder, NAME))[:2]
-        self.assertEqual(workdir, f"{drive}\\")
-        self.assertEqual(target, f"{drive}\\monitor.cmd")
+        try:
+            code, output = run(installer, "", self.elsewhere, self.env)
+            self.assertEqual(code, 0, output)
+            target, workdir = read_shortcut(Path(self.programs.name, NAME))[:2]
+            self.assertEqual(workdir, f"{drive}\\")
+            self.assertEqual(target, f"{drive}\\monitor.cmd")
+            self.assert_link_registered(installer, f"{drive}\\monitor.cmd")
+        finally:
+            self.clear_stand_ins()
 
     def test_default_run_makes_only_the_programs_shortcut(self):
         installer = self.new_project()
@@ -408,6 +536,7 @@ class InstallerTest(unittest.TestCase):
             target, workdir = read_shortcut(Path(self.programs.name, NAME))[:2]
             self.assertTrue(same(target, installer.parent / "monitor.cmd"), target)
             self.assertTrue(same(workdir, installer.parent), workdir)
+            self.assert_link_registered(installer)
         finally:
             self.clear_stand_ins()
 
@@ -429,9 +558,13 @@ class InstallerTest(unittest.TestCase):
         try:
             code, output = run(installer, "/desktop", self.elsewhere, self.env)
             self.assertEqual(code, 0, output)
+            self.assert_link_registered(installer)
             code, output = run(installer, "/remove", self.elsewhere, self.env)
             self.assertEqual(code, 0, output)
-            self.assertEqual(output.count("Removed "), 2, output)
+            removed = [line for line in output.splitlines() if line.startswith("Removed ") and NAME in line]
+            self.assertEqual(len(removed), 2, output)
+            self.assertIn(LINK_REMOVED, output)
+            self.assertFalse(key_exists(self.link_key()))
             self.assertEqual(os.listdir(self.programs.name), [])
             self.assertEqual(os.listdir(self.desktop.name), [])
             code, output = run(installer, "/remove", self.elsewhere, self.env)
@@ -538,6 +671,179 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assertIn("Removed", output)
         self.assertEqual(os.listdir(folder), [])
+
+    def test_install_registers_the_link(self):
+        installer = self.new_project()
+        try:
+            code, output = run(installer, "", self.elsewhere, self.env)
+            self.assertEqual(code, 0, output)
+            self.assertIn(LINK_REGISTERED, [line.strip() for line in output.splitlines()])
+            self.assert_link_registered(installer)
+        finally:
+            self.clear_stand_ins()
+
+    def test_second_install_overwrites_the_link(self):
+        installer = self.new_project()
+        try:
+            code, output = run(installer, "", self.elsewhere, self.env)
+            self.assertEqual(code, 0, output)
+            first = read_link(self.link_key())
+            command_key = self.link_key() + "\\shell\\open\\command"
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, command_key, 0, winreg.KEY_SET_VALUE) as key:
+                winreg.SetValueEx(key, "", 0, winreg.REG_SZ, "stale")
+            self.assertEqual(read_link(self.link_key())[3], "stale")
+            code, output = run(installer, "", self.elsewhere, self.env)
+            self.assertEqual(code, 0, output)
+            self.assertIn(LINK_REGISTERED, [line.strip() for line in output.splitlines()])
+            self.assertEqual(read_link(self.link_key()), first)
+            self.assertEqual(subkey_names(self.link_key()), ["shell"])
+        finally:
+            self.clear_stand_ins()
+
+    def test_remove_deletes_the_link(self):
+        installer = self.new_project()
+        try:
+            code, output = run(installer, "", self.elsewhere, self.env)
+            self.assertEqual(code, 0, output)
+            self.assertTrue(key_exists(self.link_key()))
+            code, output = run(installer, "/remove", self.elsewhere, self.env)
+            self.assertEqual(code, 0, output)
+            self.assertIn(LINK_REMOVED, [line.strip() for line in output.splitlines()])
+            self.assertFalse(key_exists(self.link_key()))
+            self.assertEqual(os.listdir(self.programs.name), [])
+        finally:
+            self.clear_stand_ins()
+
+    def test_remove_without_the_link_says_nothing_about_it(self):
+        installer = self.new_project()
+        code, output = run(installer, "/remove", self.elsewhere, self.env)
+        self.assertEqual(code, 0, output)
+        self.assertIn("No shortcut to remove.", output)
+        self.assertNotIn("link", output.lower())
+        self.assertFalse(key_exists(self.link_key()))
+
+    def test_link_that_cannot_be_written_exits_1(self):
+        installer = self.new_project()
+        env = dict(self.env)
+        # A registry key name longer than 255 characters cannot be created, so the link cannot be written.
+        env["LRM_TEST_CLASSES"] = "HKCU:\\" + self.link_root + "\\" + "x" * 300
+        try:
+            code, output = run(installer, "", self.elsewhere, env)
+            self.assertEqual(code, 1, output)
+            self.assertIn("Could not write or remove the link live-resource-monitor:start", output)
+            self.assertNotIn(LINK_REGISTERED, output)
+        finally:
+            self.clear_stand_ins()
+
+    def test_link_failure_lists_the_shortcut_already_made(self):
+        installer = self.new_project()
+        env = dict(self.env)
+        env["LRM_TEST_CLASSES"] = "HKCU:\\" + self.link_root + "\\" + "x" * 300
+        try:
+            code, output = run(installer, "", self.elsewhere, env)
+            self.assertEqual(code, 1, output)
+            self.assertIn(f"Already made in this run: {Path(self.programs.name, NAME)}", output)
+            self.assertEqual(os.listdir(self.programs.name), [NAME])
+        finally:
+            self.clear_stand_ins()
+
+    def test_dir_does_not_touch_the_link(self):
+        installer = self.new_project()
+        folder = self.temp_folder()
+        code, output = run(installer, f'/dir "{folder}"', self.elsewhere, self.env)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(link_lines(output), [DIR_LINK_LINE])
+        self.assertFalse(key_exists(self.link_key()))
+        code, output = run(installer, f'/dir "{folder}" /remove', self.elsewhere, self.env)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(link_lines(output), [DIR_LINK_LINE])
+        self.assertFalse(key_exists(self.link_key()))
+        self.assertEqual(os.listdir(folder), [])
+
+    def test_dir_leaves_an_existing_link_alone(self):
+        installer = self.new_project()
+        folder = self.temp_folder()
+        try:
+            code, output = run(installer, "", self.elsewhere, self.env)
+            self.assertEqual(code, 0, output)
+        finally:
+            self.clear_stand_ins()
+        before = read_link(self.link_key())
+        code, output = run(installer, f'/dir "{folder}"', self.elsewhere, self.env)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(link_lines(output), [DIR_LINK_LINE])
+        self.assertEqual(read_link(self.link_key()), before)
+        code, output = run(installer, f'/dir "{folder}" /remove', self.elsewhere, self.env)
+        self.assertEqual(code, 0, output)
+        self.assertNotIn(LINK_REMOVED, output)
+        self.assertEqual(link_lines(output), [DIR_LINK_LINE])
+        self.assertEqual(read_link(self.link_key()), before)
+        self.assertEqual(os.listdir(folder), [])
+
+    def test_remove_leaves_another_copys_link(self):
+        installer = self.new_project()
+        other = str(Path(self.temp_folder(), "other copy", "monitor.cmd"))
+        command = f'"{os.environ["SystemRoot"]}\\System32\\cmd.exe" /d /c ""{other}" --no-browser"'
+        # Written with winreg as another copy would register it: once with its command, once with no command.
+        for label, value in (("another copy's command", command), ("no command", None)):
+            with self.subTest(label):
+                write_link_key(self.link_key(), value)
+                try:
+                    code, output = run(installer, "/remove", self.elsewhere, self.env)
+                    self.assertEqual(code, 0, output)
+                    self.assertIn(OTHER_COPY_LINE, [line.strip() for line in output.splitlines()])
+                    self.assertNotIn(LINK_REMOVED, output)
+                    self.assertTrue(key_exists(self.link_key()), output)
+                    if value is not None:
+                        self.assertEqual(read_link(self.link_key())[3], command)
+                finally:
+                    self.clear_stand_ins()
+                    delete_test_key(self.link_key())
+
+    def test_remove_removes_this_copys_link_whatever_the_letter_case(self):
+        # Windows paths ignore case, and install.cmd compares the stored command with -eq, which ignores case too.
+        # Here the stored command has this copy's folder path in upper case, so /remove must still delete the link.
+        installer = self.new_project()
+        try:
+            code, output = run(installer, "", self.elsewhere, self.env)
+            self.assertEqual(code, 0, output)
+            self.assert_link_registered(installer)
+            command = read_link(self.link_key())[3]
+            folder = f"{installer.parent}\\"
+            upper = command.replace(folder, folder.upper())
+            self.assertNotEqual(upper, command)
+            self.assertEqual(upper.lower(), command.lower())
+            command_key = self.link_key() + "\\shell\\open\\command"
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, command_key, 0, winreg.KEY_SET_VALUE) as key:
+                winreg.SetValueEx(key, "", 0, winreg.REG_SZ, upper)
+            self.assertEqual(read_link(self.link_key())[3], upper)
+            code, output = run(installer, "/remove", self.elsewhere, self.env)
+            self.assertEqual(code, 0, output)
+            self.assertIn(LINK_REMOVED, [line.strip() for line in output.splitlines()])
+            self.assertNotIn(OTHER_COPY_LINE, output)
+            self.assertFalse(key_exists(self.link_key()), output)
+            self.assertEqual(os.listdir(self.programs.name), [])
+        finally:
+            self.clear_stand_ins()
+
+    def test_bang_in_the_folder_survives_delayed_expansion(self):
+        # cmd.exe runs with delayed expansion on, as /v:on or a user's setting would. install.cmd must turn it off
+        # (setlocal DisableDelayedExpansion), or the "!" in the folder path is lost from LRM_HOME.
+        # The parent is given in its 8.3 short form when Windows has one, as the runner's temporary folder is.
+        # The shortcut reads back the long form, so the paths are compared with same(), which resolves both.
+        parent = Path(self.temp_folder(), "lrm-long-folder-name")
+        parent.mkdir()
+        installer = make_project(Path(short_form(parent), "a!b"))
+        try:
+            code, output = run(installer, "", self.elsewhere, self.env, delayed=True)
+            self.assertEqual(code, 0, output)
+            target, workdir = read_shortcut(Path(self.programs.name, NAME))[:2]
+            self.assertIn("a!b", target)
+            self.assertTrue(same(target, installer.parent / "monitor.cmd"), target)
+            self.assertTrue(same(workdir, installer.parent), workdir)
+            self.assert_link_registered(installer)
+        finally:
+            self.clear_stand_ins()
 
     def test_text_has_no_elevation_or_policy_words(self):
         # Reads the shipped file as it is; the file is never run.

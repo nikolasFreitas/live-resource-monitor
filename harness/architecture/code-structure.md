@@ -62,7 +62,7 @@ import anything.
 | What varies | Form | Implementations | Chosen today in |
 |---|---|---|---|
 | CPU, GPU and network sources | Objects: `info`, `sample`, `close`; network also `start`, `set_game_server` | Real collectors, demo collectors, test fakes | `MonitorApp.__init__` (K2) |
-| What the server asks of the app | Callables: `hello`, `history`, `on_message`, `health`, `extra` | `MonitorApp`, test functions | `MonitorApp.start` |
+| What the server asks of the app | Callables: `hello`, `history`, `on_message`, `health`, `extra`, `on_stop` | `MonitorApp`, test functions | `MonitorApp.start` |
 | Clock | A `clock` callable | `time.monotonic`, test clocks | Constructor defaults: `TtlStore`, `PingWindow`, demo collectors |
 
 ## One job each
@@ -137,6 +137,6 @@ when you find another. It does not order a rewrite. Fix a row in its own change,
 | K7 | `demo.py` | It repeats `netmon.py`'s window statistics, anchor addresses and ping timing, which it must not import | A14 |
 | K8 | `thresholds.py`, `diagnosis.py`, `app.py`, page | The 20-ping minimum and the order of finding levels are each defined twice. The page repeats the limit value checks (`limitErrors`) and the 5 s clock step, and `dashboard.md` does not name them as repeated rules | A14 |
 | K9 | Collectors | No code declares their method set; shape tests keep real and demo alike. A9 asks a declaration of new strategies only | A9 |
-| K10 | Page: state and helpers; line runs; sound; server messages; events | One section mixes helpers of several layers, among them the canvas helper `labelWidth`; `drawRuns` draws on a canvas inside line runs; `bindLimits` (limits editor and event list setup) and `setFilter` are under sound; refresh controls and the match-server field updates are under server messages; event state and its list share a section, with the controls `syncWindowButtons` and `setPaused` and the redraw helper `markLayers`; the call that starts the page sits at the end of the layout controller | A12, A19 |
+| K10 | Page: state and helpers; line runs; sound; server messages; events | One section mixes helpers of several layers, among them the canvas helper `labelWidth`; `drawRuns` draws on a canvas inside line runs; `bindLimits` (limits editor and event list setup) and `setFilter` are under sound; refresh controls, the match-server field updates and `setCanStop` are under server messages; the stop dialog (`openStop`, `onStopYes`) is under controls; event state and its list share a section, with the controls `syncWindowButtons` and `setPaused` and the redraw helper `markLayers`; the call that starts the page sits at the end of the layout controller | A12, A19 |
 | K11 | Page: `makeChart` | One very large function builds, draws and handles input for a chart | A12 |
 | K12 | `server.py`, `app.py` | The default port 8765 is defined three times: in `MonitorServer`, in `MonitorApp` and in the `--port` option | A14 |

@@ -1,6 +1,6 @@
 @echo off
 rem Starts the monitor from any folder. Options are passed through, for example: monitor.cmd --demo
-setlocal
+setlocal DisableDelayedExpansion
 set "NoDefaultCurrentDirectoryInExePath=1"
 set "LRM_PATH=%~dp0"
 if defined PYTHONPATH set "LRM_PATH=%~dp0;%PYTHONPATH%"
