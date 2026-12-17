@@ -6,11 +6,11 @@ The server reads these files again for every request.
 ## Structure
 | Region | Hooks | Content |
 |---|---|---|
-| Toolbar | `#toolbar` | Title, demo badge, status, match server, window (default 5 min), refresh, pause, limit lines, limits, sound, `#layoutEdit`, `#layoutReset`. Pinned to the top only from 1200 px wide; below that it scrolls away with the page. From 1200 px its controls share the title's row where they fit, aligned right |
+| Toolbar | `#toolbar`, `#stopBtn`, `#stoppedLive`, `#stoppedNote` | Title, demo badge, status, match server, window (default 5 min), refresh, pause, limit lines, limits, sound, `#layoutEdit`, `#layoutReset`, Stop monitor (`#stopBtn`: shown only with `hello.can_stop`, disabled while not connected). Pinned to the top only from 1200 px wide; below that it scrolls away with the page. From 1200 px its controls share the title's row where they fit, aligned right. `#stoppedNote` sits under the toolbar, inside `#stoppedLive` (`role="status"`: always in the page, its paragraph hidden while not Stopped), and shows while the status is `Stopped`; its link `#startLink` to `live-resource-monitor:start` sits in `#startPart`, shown only when `hello.can_stop` was true ([rules](protocol.md#what-the-page-does-as-a-client)). The status dot is hollow then (`st-stopped`) |
 | 12 stat tiles | In `#statsSec`: `tRouter`, `tCf`, `tGoog`, `tGame`, `tBw`, `tWifi`, `tPkt`, `tGpu`, `tGtemp`, `tVram`, `tCpu`, `tRam` | Value, sub line, sparkline, limit tag |
 | 9 panels | In `#panelsSec`, in this order: `p-lat`, `p-lag`, `p-ev`, `p-bw`, `p-gpu`, `p-cpu`, `p-thr`, `p-gtemp`, `p-gpow` | Latency, lag check, events, bandwidth, GPU load and VRAM, CPU and RAM, CPU threads, GPU temperature, GPU power |
 | Below | `#tblBox` with `#tblDetails`; `#footer` | Newest 30 samples (built only while open); device names and history span |
-| Overlays | `#limitsDlg`, `#infoPop` | Limits editor; the one info popover |
+| Overlays | `#limitsDlg`, `#stopDlg`, `#infoPop` | Limits editor; the stop confirmation (Cancel focused first; a failed stop with the socket closed closes it with no error, `stopFailureAction`); the one info popover |
 
 Script sections, in order (search the comment headers): state, with the **state data**, **number helpers** and **small helpers** regions; data and TTL, bucketing, axes, line runs, with the **chart and state** region; sample lookup, with the **sample lookup** region; **limits pure** (no DOM, between `BEGIN` and `END`); crosshair; chart object (`makeChart`); stat tiles;
 throttle chips and thread bars; lag check; events; chart and stat definitions; render loop; limits editor; sound; info data and popovers; connection; server messages (`handleMessage`, `setDemo`, `helloThresholds`), with the **format interval** region; controls
@@ -136,7 +136,8 @@ Targets are G8 in [objectives](objectives.md#goals).
 - The popover has `role="dialog"` and takes focus. Escape, Close or a second click returns focus; an outside click
   does not. Escape closes the popover first, then clears the crosshair and event selection.
 - Time charts are focusable (arrow keys move the cursor); thread bars are focusable and labelled; event rows are
-  buttons; the limits editor is a native `<dialog>`.
+  buttons; the limits editor and the stop confirmation are native `<dialog>`s, and the stop one focuses Cancel first.
+- The stopped notice is announced when it appears. The stopped text is always in the DOM, inside a hidden `<p>` (`#stoppedNote`) within the always-present `role="status"` container `#stoppedLive`; un-hiding that `<p>` is what triggers the announcement. Whether a screen reader says it: not tested here.
 - Stacking from bottom to top: chart tooltip, info button, toolbar, popover. The hovered or focused panel rises above its neighbours, so its tooltip is not covered.
 
 ## Test hooks (`window.liveResourceMonitor`)
@@ -145,7 +146,7 @@ Browser checks use these names; keep them.
 | Hook | Gives |
 |---|---|
 | `bucketMax`, `ingest`, `renderNow` | Pure bucketing; feed a sample; draw now and return milliseconds |
-| `count`, `span`, `latest`, `status` | Held samples, their span in ms, newest sample, connection state |
+| `count`, `span`, `latest`, `status` | Held samples, their span in ms, newest sample, connection state: `Live`, `Stalled`, `Reconnecting` or `Stopped` |
 | `events`, `limits`, `pins`, `lines`, `beeps` | Event copies, current config, pins and lines as drawn, beeps played |
 | `info(id)`, `cursorTimes()` | One info entry; the cursor time on each time chart |
 | `layout()` | `{available, active, editing, items}`: library usable, grid in use, edit mode, blocks (empty without grid) |

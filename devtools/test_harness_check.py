@@ -1851,7 +1851,7 @@ REQUIREMENT_AREAS = (
     "Constraints", "Objectives", "Non-goals", "Protocol", "Limits", "Lag check", "Data", "Dashboard", "Demo", "MCP",
     "Operations",
 )
-REQUIREMENT_SEED_COUNTS = {"C": 14, "G": 11, "NG": 11, "RQ": 19}
+REQUIREMENT_SEED_COUNTS = {"C": 14, "G": 11, "NG": 11, "RQ": 20}
 NON_GOAL_IDS = tuple(f"NG{number}" for number in range(1, 12))
 HISTORY_TITLE = "# Requirement history"
 HISTORY_FORMAT = (
@@ -1864,7 +1864,7 @@ POINTER_IDS = re.compile(r"\b(?:NG|C|G)[0-9]+\b")
 
 
 class LandedRequirementTests(unittest.TestCase):
-    """The requirement files of the project, read through the checker's own readers. The table parses, with the 55
+    """The requirement files of the project, read through the checker's own readers. The table parses, with the 56
     seeded rows; ids are valid and unique; statuses are valid; each statement is its home title or a pointer, and holds
     no digit; each pointer names a home document and its ids; each Verified by entry resolves (kinds a and c) or is
     planned (kind b); each Source decision resolves; the history format holds; objectives.md has the non-goal Id column;

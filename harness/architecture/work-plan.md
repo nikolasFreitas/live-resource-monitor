@@ -32,7 +32,7 @@ Work from the top. Row 1 comes first.
 | G5 | 4 | Harness | #17 Publish decision records D26 to D34 in decisions-2.md; #27 Harness check: documents; #30 Assistant setup document | G2, G3, G4 |
 | G6 | 4 | Quality | #12 Page-logic test harness (node, vm); #13 Markers for the chart and state regions; #14 Unit tests: limits and throttle regions | G4 |
 | G7 | 4 | Repo safety | #9 CI secret scan; #10 CI docker job | G3, G4 |
-| G28 | 4 | Features | #71 One command to start the monitor; #81 Windows installer: Start menu shortcut that starts the monitor | G1 |
+| G28 | 4 | Features | #71 One command to start the monitor; #81 Windows installer: Start menu shortcut that starts the monitor; #86 Stop the monitor from the page, and start it again from a link | G1 |
 | G8 | 5 | Quality | #21 GridStack retirement a: the page stops using it; #23 E2E harness and launcher; #22 GridStack retirement b: server routes and vendor files | G1, G3, G4, G5, G6 |
 | G9 | 5 | Harness | #29 Harness check: forms, templates, hashed requirement files; #28 Harness check: requirements and decision records; #31 Living requirements list | G4, G5 |
 | G10 | 6 | Quality | #24 E2E scripted server; #25 E2E journeys that exist today; #26 E2E CI job (non-blocking) | G4, G8 |

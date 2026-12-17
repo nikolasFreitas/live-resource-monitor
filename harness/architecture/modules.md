@@ -20,25 +20,26 @@ normally never.
 - Responsibility: command line and wiring. Sample loop, GPU off-loop reads, history, lag-check cache and limit
   findings, page messages, saving limits, replay, process priority, `SIGTERM`.
 - Public: `MonitorApp` (`start`, `stop`, `port`, `interval_ms`, `demo`, `history`, `cpu`, `gpu`, `net`; its
-  constructor also takes `config_path`, `demo`, `bind`), `main`.
+  constructor also takes `config_path`, `demo`, `bind`, `stop_handler`), `main`.
 - Central private names: `_tick`, `_gpu_reading`, `_hello`, `_on_message`, `_replay`, `_limit_finding`,
   `_LIMIT_AREA`, `_serve`, `_config_path_for`, `_stop_on_sigterm`.
 - Depends on: see the summary; `ctypes` for the priority call.
 - Portable. Real monitoring needs Windows: elsewhere `_serve` exits 1 unless `--demo` is given.
-- Tests: `tests/test_server.py` (`AppTest`, `HelperTest`, `ThresholdAppTest`, `ReplayTest`, `LimitFindingTest`,
-  `ConfigOptionTest`), `tests/test_demo.py` (bind, `hello`, saved limits, portable core, process, `SIGTERM`),
+- Tests: `tests/test_server.py` (`AppTest`, `StopFromPageAppTest`, `HelperTest`, `ThresholdAppTest`, `ReplayTest`,
+  `LimitFindingTest`, `ConfigOptionTest`), `tests/test_demo.py` (bind, `hello`, saved limits, portable core, process,
+  stop from the page, `SIGTERM`),
   `GuardTest` in `tests/test_thresholds.py` (`_LIMIT_AREA`).
 - Change it when: timing, wiring, a command-line option, a page message, or a new limit id's lag-check area.
 
 ## `live_resource_monitor/server.py`
 - Responsibility: HTTP and WebSocket (RFC 6455) on `asyncio`; the page and the two library files; request checks;
   per-client queues; chunked history.
-- Public: `MonitorServer(static_dir, hello, history, on_message, health, port=8765, extra=None, bind=HOST)` with
-  `start`, `stop`, `broadcast`, `client_count`, `port`; `accept_key`, `encode_frame`; `HOST`,
+- Public: `MonitorServer(static_dir, hello, history, on_message, health, port=8765, extra=None, bind=HOST, on_stop=None)`
+  with `start`, `stop`, `broadcast`, `client_count`, `port`; `accept_key`, `encode_frame`; `HOST`,
   `LISTEN_ADDRESSES`.
 - Depends on: standard library only. Portable.
-- Tests: `tests/test_server.py` (`FrameCodecTest`, `HttpRoutesTest`, `VendorRoutesTest`, `HandshakeTest`,
-  `SessionTest`, `ClientQueueTest`, `ExtraTest`), `BindRuleTest` in `tests/test_demo.py`,
+- Tests: `tests/test_server.py` (`FrameCodecTest`, `HttpRoutesTest`, `StopRouteTest`, `VendorRoutesTest`,
+  `HandshakeTest`, `SessionTest`, `ClientQueueTest`, `ExtraTest`), `BindRuleTest` in `tests/test_demo.py`,
   `tests/test_policy.py` (imports; runs on all systems).
 - Change it when: routes, headers, frame rules, back-pressure or the listen address change. Read
   [constraints](constraints.md) C4 and C5 first.
@@ -121,13 +122,14 @@ normally never.
 - Public: test hooks in `window.liveResourceMonitor`.
 - Depends on: the [protocol](protocol.md), and the bundled library for layout editing only. Runs in a browser,
   from any server operating system.
-- Tests: `HelloAndPageTest` checks some text in the file. `tests/test_policy.py` (`PagePolicyTest`) scans it for C10
+- Tests: `HelloAndPageTest` checks some text in the file; `StopControlsTest` (`tests/test_page_logic.py`) checks the
+  stop controls. `tests/test_policy.py` (`PagePolicyTest`) scans it for C10
   patterns and outside URLs. In `tests/test_layout_script.py`, `LayoutRegistryTest`
   compares the layout block lists with the markup, and `LayoutScriptTest` runs the layout part of the script in
   node (`tests/layout_script_check.js`). Apart from the layout part, node runs the six chart, state and helper regions,
-  the limits region and the throttle chips region, through `tests/page_logic.test.js`, whose 14 suites are seven for
-  the chart and state regions (`helpers`, `format interval`, `state`, `bucketing`, `axes`, `line runs` and
-  `sample lookup`) and seven (`limits: ...` and `throttle chips`) for the limits and throttle regions. The page's syntax
+  the limits region and the throttle chips region, through `tests/page_logic.test.js`, whose 15 suites are eight for
+  the chart and state regions (`helpers`, `format interval`, `state`, `stop: closed socket and status`, `bucketing`,
+  `axes`, `line runs` and `sample lookup`) and seven (`limits: ...` and `throttle chips`) for the limits and throttle regions. The page's syntax
   check and its browser checks stay manual ([testing](testing.md)).
 - Change it when: anything the user sees changes, or a message or sample field it uses.
 
@@ -142,19 +144,25 @@ normally never.
 - Responsibility: starts the package from any folder and passes every option on, with no logic or option of its
   own. It runs `py -3` when `py` is on PATH, otherwise `python`, with `-P`.
 - Depends on: an installed Python 3.11 or newer. It puts the project folder first in `PYTHONPATH`, leaves no empty
-  entry there, and stops `cmd` from running commands from the current folder. Windows only.
+  entry there, and stops `cmd` from running commands from the current folder. It turns delayed expansion off
+  (`setlocal DisableDelayedExpansion`), so a `!` in the folder path is kept. Windows only.
 - Tests: `tests/test_launcher.py`, skipped off Windows. One test starts the demo server on a free port and stops it;
-  the others use `--help` or an unknown option.
+  one runs a copy in a folder with `!` under `cmd /v:on`; the others use `--help` or an unknown option.
 - Change it when: the way Python is found or the package is started changes. Keep it free of `goto`, labels and
   parenthesised blocks, so that LF line endings work.
 
 ## `install.cmd`
 - Responsibility: makes or removes the shortcut that starts `monitor.cmd` in the Start menu, and on the Desktop with
-  `/desktop`; `/?` shows the options. Per user, no administrator rights; it installs nothing and changes no setting.
-- Depends on: `monitor.cmd`, Windows PowerShell and the WScript.Shell object. Windows only.
-- Tests: `tests/test_installer.py` runs copies whose Start menu and Desktop lookups point at temporary folders.
-  `tests/test_installer_e2e.py` runs the real file only on the GitHub-hosted Windows runner.
-- Change it when: an option, a shortcut location or an exit code changes.
+  `/desktop`; `/?` shows the options. It also registers the link type `live-resource-monitor:start` under
+  `HKCU\Software\Classes` (`/remove` deletes it only when it starts this copy's `monitor.cmd`; `/dir` never
+  changes it), which the page's Start link uses
+  ([D35](decisions-2.md#d35-the-page-can-stop-the-monitor-through-post-stop)). Per user, no administrator rights.
+  Besides the shortcuts it writes only the per-user link type; it installs nothing else.
+- Depends on: `monitor.cmd`, Windows PowerShell, the WScript.Shell object and the per-user registry. Windows only.
+- Tests: `tests/test_installer.py` runs copies whose Start menu and Desktop lookups point at temporary folders, and a
+  throwaway registry key for the link type. `tests/test_installer_e2e.py` runs the real file only on the GitHub-hosted
+  Windows runner, where it also registers the real link type and starts the monitor from it.
+- Change it when: an option, a shortcut location, the link type or an exit code changes.
 
 ## `tools/find_game_server.py`
 - Responsibility: optional, separate script. From an administrator terminal it captures IPv4 traffic, uses only

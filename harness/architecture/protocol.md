@@ -11,8 +11,9 @@ Server: `live_resource_monitor/server.py`. Message content: `live_resource_monit
 | `GET /vendor/gridstack/gridstack.min.css` | 200, the bundled stylesheet, `text/css; charset=utf-8` (404 if unreadable) |
 | `GET /healthz` | 200 JSON `{"ok":true,"samples":120,"clients":1,"interval_ms":500}` |
 | `GET /ws` with a valid upgrade | 101, then the WebSocket |
+| `POST /stop` with the page's `Origin` and no body | 202 `{"ok":true}`, then the monitor stops. Refusals: [security checks](#security-checks-in-order), step 5 |
 | Any other path, other names under `/vendor/` included | 404 |
-| Any other method | 405 with `Allow: GET` |
+| Any other method | 405 with `Allow: GET`; on `/stop`, `Allow: POST` |
 
 The two library routes come from a fixed table, `_VENDOR_FILES`; a URL never names a file. The page and library
 files are read on every request. Plain responses carry `Cache-Control: no-store`,
@@ -27,13 +28,18 @@ ignored. The CSP is `default-src 'none'`, scripts and styles only from `'self'` 
 2. Too long or malformed head: 400. It must be ASCII, `METHOD /path HTTP/1.0` or `HTTP/1.1`, with valid header
    names and no duplicate header.
 3. `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (any case), else 403.
-4. Method must be `GET`, else 405.
-5. Route. For `/ws`: first the upgrade headers (`Upgrade: websocket`, `Connection` containing `upgrade`,
+4. Method must be `GET`, else 405, except on `/stop`, which step 5 checks.
+5. `/stop`, for any method, in this order: method `POST`, else 405 with `Allow: POST`; `Origin` must be
+   `http://127.0.0.1:<port>` or `http://localhost:<port>`, else 403 (also when missing); a stop handler must exist,
+   else 403 (`MonitorApp` gives none when it listens on `0.0.0.0`); no body, else 400 (a `Transfer-Encoding` header,
+   a `Content-Length` other than 0, or bytes after the head). Then 202, and the stop.
+6. Route. For `/ws`: first the upgrade headers (`Upgrade: websocket`, `Connection` containing `upgrade`,
    version 13, a base64 key of 16 bytes), else 400; then `Origin` must be `http://127.0.0.1:<port>` or
    `http://localhost:<port>`, else 403 (also when missing).
 
 A failing health callback, or a failure building the first messages of a WebSocket, gives 500. The allowed
-`Host` and `Origin` values depend only on the port, so `--bind` does not change them.
+`Host` and `Origin` values depend only on the port, so `--bind` does not change them. The stop needs a handler,
+which `--bind 0.0.0.0` does not get.
 
 ## Connection order
 1. `hello`
@@ -58,13 +64,14 @@ All messages are one text frame of compact JSON.
 | `error` | Sender | A message was refused, or saving limits failed |
 
 ### `hello`
-`demo` (`true` when the data is made up); `interval_ms`; `ttl_s` (3600.0); `cpu`, `gpu`, `net`
+`demo` (`true` when the data is made up); `can_stop` (`true` only when the page may send `POST /stop`: the monitor
+has a stop handler and listens on `127.0.0.1`); `interval_ms`; `ttl_s` (3600.0); `cpu`, `gpu`, `net`
 ([static facts](data-sources.md)); `thresholds` with `config` (current settings), `defaults`, `metrics` (per id:
 `label`, `unit`, `direction`, `min`, `max`) and `warning` (string from loading the limits file, or `null`).
 Shortened example:
 
 ```json
-{"type":"hello","demo":false,"interval_ms":500,"ttl_s":3600.0,
+{"type":"hello","demo":false,"can_stop":true,"interval_ms":500,"ttl_s":3600.0,
  "cpu":{"name":"Example CPU","logical":8,"base_mhz":3000},"gpu":{"name":null,"driver":null},
  "net":{"adapter":"Example adapter","gateway":"192.168.1.1","link_mbps":1000.0,
         "targets":{"router":"192.168.1.1","cloudflare":"1.1.1.1","google":"8.8.8.8","game":null}},
@@ -154,6 +161,15 @@ Server frames are unmasked. There is no compression and no sub-protocol.
 - Connects to `ws://<page host>/ws`; after a close it retries after 0.5 s, doubling up to 5 s.
 - Each `hello` sets or clears the demo badge and title suffix ([dashboard](dashboard.md#demo-badge)).
 - `history` replaces its buffer, so reconnecting does not duplicate samples. It ignores unknown message types.
-- It shows `Stalled` after more than 3 s without `sample` or `history`, and `Reconnecting` with no socket.
+- It shows `Stalled` after more than 3 s without `sample` or `history`. With no socket it shows `Stopped` when the
+  close had code 1001 (the monitor is going away: Ctrl+C, SIGTERM or the page's stop) or after its own accepted stop;
+  otherwise `Reconnecting`. A killed process or a closed console window sends no 1001, so it shows `Reconnecting`.
+  `Stopped` holds until a new connection opens, so the retries that fail after a stop do not change it.
+- `hello.can_stop` shows the Stop monitor button. Its click asks first, then sends `POST /stop` with no body. An
+  accepted request (202) marks the coming close as a stop; any other answer keeps the dialog open with a message
+  while the socket is open. Once the socket has closed, the dialog closes with no message and the Stopped notice shows.
+  The Start link in the stopped notice shows only when the last `hello` had `can_stop` true.
+- It reconnects only to the same address and port it was loaded from. A monitor started from the link uses the
+  defaults (port 8765), so the page does not find it when it was loaded from another port.
 - An `error` goes to the limits dialog if it is open, otherwise next to the match-server box.
 - It learns a new interval or game server only from `config` (or `hello`), not from its own request.

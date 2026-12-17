@@ -49,9 +49,11 @@ def clean_env(path=None):
     return env
 
 
-def run(script, args, cwd, env):
-    """Run `script args` through cmd.exe, as a typed command does. Returns (return code, output)."""
-    return run_command(f'"{CMD}" /d /s /c ""{script}" {args}"', cwd, env)
+def run(script, args, cwd, env, delayed=False):
+    """Run `script args` through cmd.exe, as a typed command does. With delayed, cmd.exe runs with delayed expansion
+    on (/v:on), as a user's own setting would. Returns (return code, output)."""
+    switches = "/d /v:on" if delayed else "/d"
+    return run_command(f'"{CMD}" {switches} /s /c ""{script}" {args}"', cwd, env)
 
 
 def run_command(command, cwd, env):
@@ -191,6 +193,18 @@ def pythonpath_stub(folder):
         "@echo off\n"
         '>"%~dp0pythonpath.txt" echo [%PYTHONPATH%]\n'
         "exit /b 0\n",
+        encoding="utf-8",
+    )
+
+
+def recording_py_stub(folder):
+    """Write folder\\py.cmd. It records PYTHONPATH in folder\\pythonpath.txt as [value], then runs this test's Python
+    without its first argument, so `py -3 -P -m ...` runs the real module."""
+    Path(folder, "py.cmd").write_text(
+        "@echo off\n"
+        '>"%~dp0pythonpath.txt" echo [%PYTHONPATH%]\n'
+        f'"{sys.executable}" %2 %3 %4 %5 %6 %7 %8 %9\n'
+        "exit /b %errorlevel%\n",
         encoding="utf-8",
     )
 
@@ -377,6 +391,23 @@ class LauncherTest(unittest.TestCase):
         self.assertIn("LAUNCHER-OK", output, output)
         self.assertNotIn("LEAKED", output, output)
         self.assertNotRegex(output, r"(?m)^LRM_\w*=", output)
+
+    def test_bang_in_the_folder_survives_delayed_expansion(self):
+        # cmd.exe runs with delayed expansion on, as /v:on or a user's setting would. monitor.cmd must turn it off
+        # (setlocal DisableDelayedExpansion), or the "!" is lost from the project folder it puts in PYTHONPATH.
+        # --help only: no server starts.
+        _, reference = python_reference(["--help"])
+        with tempfile.TemporaryDirectory() as parent, tempfile.TemporaryDirectory() as stub_folder:
+            with tempfile.TemporaryDirectory() as elsewhere:
+                project = Path(parent, "a!b")
+                launcher = copy_project(project)
+                recording_py_stub(stub_folder)
+                env = clean_env(stub_folder + ";" + SYSTEM32)
+                code, output = run(launcher, "--help", elsewhere, env, delayed=True)
+            seen = (Path(stub_folder) / "pythonpath.txt").read_text(encoding="utf-8").strip()
+        self.assertEqual(code, 0, output)
+        self.assertEqual(options(output), options(reference))
+        self.assertEqual(seen, "[" + str(project) + "\\]")
 
     def test_demo_server_starts_and_answers(self):
         # The only test that starts the server. --port 0 lets Windows pick a free loopback port, so 8765 is

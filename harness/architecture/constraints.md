@@ -45,19 +45,23 @@ only review protects the rule.
   its `bind`.
 - Guards: `--bind` takes only the two addresses; `_parse_args` exits 2 for `0.0.0.0` without `--demo`;
   `MonitorApp` raises `ValueError` for it without `demo`; `MonitorApp` and `MonitorServer` refuse other values.
+  The page's stop is off unless the monitor listens on 127.0.0.1 (`MonitorApp._can_stop`).
 - Tests assert: `BindRuleTest` and `DemoProcessTest.test_all_interfaces_without_demo_exits_with_code_2` cover the
   parser default and those guards, and that a server given `0.0.0.0` passes it to `asyncio.start_server`.
+  `StopFromPageAppTest.test_a_demo_on_all_interfaces_cannot_be_stopped_from_the_page` covers the stop.
 - **Not asserted:** the address a default server really listens on, and that `MonitorApp` hands its `bind` to
   the server. Review any change near `bind`.
 
 ## C5. Check every request
 - Rule: `Host` must name `127.0.0.1` or `localhost` with the server's own port. A WebSocket also needs a matching
-  `Origin`. Routes are fixed (library files included), no file path is built from a URL, only `GET` works, and
-  input sizes are limited. Demo mode and `--bind` change none of this.
+  `Origin`. Routes are fixed (library files included), no file path is built from a URL, and input sizes are
+  limited. Only GET works, except POST /stop, which also needs an Origin of `http://127.0.0.1:<port>` or
+  `http://localhost:<port>` (403 when missing or different) and an empty body. Demo mode and `--bind` change none of
+  these checks; the stop also needs a handler (C4).
 - Why: the `Host` check blocks DNS rebinding; the `Origin` check stops other websites using the local socket.
-- Enforced: `_serve`, `_parse_head`, `_websocket_key`, `_FrameReader`, `_VENDOR_FILES`
+- Enforced: `_serve`, `_has_body`, `_answer_stop`, `_parse_head`, `_websocket_key`, `_FrameReader`, `_VENDOR_FILES`
   ([protocol](protocol.md)). The allowed names (`_host_names`, `_origins`) depend only on the port.
-- Test: `HttpRoutesTest`, `VendorRoutesTest`, `HandshakeTest`,
+- Test: `HttpRoutesTest`, `VendorRoutesTest`, `HandshakeTest`, `StopRouteTest`,
   `SessionTest.test_protocol_violations_close_with_the_right_code`, all with the default bind.
 
 ## C6. Send only what monitoring needs
@@ -99,7 +103,8 @@ only review protects the rule.
 - Why: a demo must never alter a user's saved limits or what real monitoring reports.
 - Enforced: `_config_path_for` in `live_resource_monitor/app.py`; demo collectors are used only with `demo`.
 - Test: `DemoThresholdFileTest`; `DemoProcessTest.test_startup_line_endpoints_and_clean_stop` (the saved file is
-  unchanged). Real mode is covered by the other tests.
+  unchanged); `DemoProcessTest.test_stop_from_the_page_ends_the_process_cleanly` (the limits file is unchanged).
+  Real mode is covered by the other tests.
 
 ## C10. Server data reaches the page only as text
 - Rule: use `textContent` or `createTextNode`. Never `innerHTML`, `outerHTML`, `insertAdjacentHTML`,

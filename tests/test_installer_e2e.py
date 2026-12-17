@@ -5,7 +5,10 @@ real_shell_folders_allowed in tests/test_installer.py). Anywhere else the whole 
     python -m pytest tests/test_installer_e2e.py -v -rs
 
 Each test removes only the "Live Resource Monitor.lnk" files it made. A test that finds such a shortcut already
-there before it starts fails and leaves it alone. On the runner, a test whose precondition fails (port 8765 busy, no
+there before it starts fails and leaves it alone. The tests also register the link type live-resource-monitor
+(under HKCU in Software\\Classes, written by install.cmd on every run without /dir) and remove it again; a test that
+finds that key already there fails and leaves it alone. A test that runs with /dir only checks that the key stays
+absent. On the runner, a test whose precondition fails (port 8765 busy, no
 free drive letter) fails rather than skips, because the runner is where that precondition must hold.
 """
 
@@ -24,7 +27,8 @@ from pathlib import Path
 if sys.platform != "win32":
     raise unittest.SkipTest("needs Windows: this module runs the real install.cmd, which makes Windows shortcuts")
 
-from tests import test_installer as local  # noqa: E402
+import winreg  # noqa: E402 - imported after the Windows skip
+from tests import test_installer as local  # noqa: E402 - imported after the Windows check, so other systems skip
 
 if not local.real_shell_folders_allowed(os.environ, sys.platform):
     raise unittest.SkipTest(
@@ -37,9 +41,12 @@ NAME = local.NAME
 POWERSHELL = local.POWERSHELL
 TASKKILL = local.TASKKILL
 SUBST = os.path.join(local.SYSTEM32, "subst.exe")
+REG = os.path.join(local.SYSTEM32, "reg.exe")
 MONITOR_CMD = str(ROOT / "monitor.cmd")
 PORT = 8765
 URL = f"http://127.0.0.1:{PORT}/"
+ORIGIN = f"http://127.0.0.1:{PORT}"
+LINK_KEY = "Software\\Classes\\" + local.LINK_NAME  # the link type install.cmd registers under HKCU
 NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -181,6 +188,32 @@ def remove_made(path):
         path.unlink()
 
 
+def remove_link_key():
+    """Delete the link type key with its subkeys. Only the one key in LINK_KEY is named, and only if it exists."""
+    if local.key_exists(LINK_KEY):
+        proc = subprocess.run([REG, "delete", f"HKCU\\{LINK_KEY}", "/f"], capture_output=True, text=True, timeout=60)
+        if proc.returncode != 0 or local.key_exists(LINK_KEY):
+            raise AssertionError(f"could not delete HKCU\\{LINK_KEY}: {proc.stdout}{proc.stderr}")
+
+
+def post_stop():
+    """The page's stop request: POST /stop with the page's Origin and Content-Length 0, and no body.
+    Returns (status, body)."""
+    conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+    try:
+        conn.request("POST", "/stop", headers={"Origin": ORIGIN, "Content-Length": "0"})
+        response = conn.getresponse()
+        return response.status, response.read()
+    finally:
+        conn.close()
+
+
+def alive(started):
+    """The recorded monitor processes, as (process id, start time) pairs, that are still running."""
+    running = {(pid, started_at) for pid, (_, started_at, _) in process_table().items()}
+    return started & running
+
+
 class RealInstallerTest(unittest.TestCase):
     def setUp(self):
         self.programs = shell_folder("Programs")
@@ -202,6 +235,13 @@ class RealInstallerTest(unittest.TestCase):
         self.addCleanup(remove_made, path)
         return path
 
+    def claim_link(self):
+        """Mark the link type key as made by this test: fail if it existed before, else remove it at the end.
+        Each test that runs install.cmd claims it before the first run, as it claims its shortcuts."""
+        if local.key_exists(LINK_KEY):
+            self.fail(f"HKCU\\{LINK_KEY} existed before the test; it was left alone")
+        self.addCleanup(remove_link_key)
+
     def run_real(self, args):
         return local.run_script(INSTALLER, args, self.cwd, real_env())
 
@@ -217,6 +257,7 @@ class RealInstallerTest(unittest.TestCase):
 
     def test_e1_default_run_makes_the_start_menu_shortcut(self):
         lnk = self.claim(self.programs / NAME)
+        self.claim_link()
         desktop_lnk = self.desktop / NAME
         desktop_before = desktop_lnk.exists()
         if not desktop_before:
@@ -234,6 +275,7 @@ class RealInstallerTest(unittest.TestCase):
     def test_e2_desktop_option_replaces_and_removes(self):
         start = self.claim(self.programs / NAME)
         desk = self.claim(self.desktop / NAME)
+        self.claim_link()
         code, output = self.run_real("/desktop")
         self.assertEqual(code, 0, output)
         self.assertTrue(start.exists() and desk.exists(), output)
@@ -245,7 +287,9 @@ class RealInstallerTest(unittest.TestCase):
             self.assertTrue(local.same(target, ROOT / "monitor.cmd"), target)
         code, output = self.run_real("/remove")
         self.assertEqual(code, 0, output)
-        self.assertEqual(output.count("Removed "), 2, output)
+        removed = [line for line in output.splitlines() if line.startswith("Removed ") and NAME in line]
+        self.assertEqual(len(removed), 2, output)
+        self.assertIn(local.LINK_REMOVED, [line.strip() for line in output.splitlines()])
         self.assertFalse(start.exists() or desk.exists())
         code, output = self.run_real("/remove")
         self.assertEqual(code, 0, output)
@@ -255,6 +299,7 @@ class RealInstallerTest(unittest.TestCase):
         if port_open():
             self.fail(f"port {PORT} is busy before the test starts: on the runner nothing else may listen on it")
         lnk = self.claim(self.programs / NAME)
+        self.claim_link()
         # Registered before anything starts, so it runs even when the start or the wait fails.
         self.addCleanup(self.stop_started)
         code, output = self.run_real("")
@@ -288,11 +333,59 @@ class RealInstallerTest(unittest.TestCase):
         # appears is removed at the end; claim fails if one exists before the test.
         self.claim(self.programs / NAME)
         self.claim(self.desktop / NAME)
+        # /dir never changes the link type, so the real key must be absent before the run and after it. A key that is
+        # there before the test is left alone and fails the test. A key that a run leaves behind is deleted by the
+        # cleanup below (remove_link_key deletes only a key that exists), so it cannot make e5 fail.
+        if local.key_exists(LINK_KEY):
+            self.fail(f"HKCU\\{LINK_KEY} existed before the test; it was left alone")
+        self.addCleanup(remove_link_key)
         folder = self.temp_folder()
         code, output = local.run_script(f"{drive}\\install.cmd", f'/dir "{folder}"', self.cwd, real_env())
         self.assertEqual(code, 0, output)
         self.assertFalse((self.programs / NAME).exists() or (self.desktop / NAME).exists(), output)
         self.assertNotIn("STUB-MONITOR-STARTED", output)
+        self.assertIn(local.DIR_LINK_LINE, [line.strip() for line in output.splitlines()], output)
+        self.assertFalse(local.key_exists(LINK_KEY), output)
         target, workdir = local.read_shortcut(folder / NAME)[:2]
         self.assertEqual(workdir, f"{drive}\\")
         self.assertEqual(target, f"{drive}\\monitor.cmd")
+
+    def test_e5_the_start_link_starts_the_monitor(self):
+        if port_open():
+            self.fail(f"port {PORT} is busy before the test starts: on the runner nothing else may listen on it")
+        lnk = self.claim(self.programs / NAME)
+        # /remove also looks in the Desktop folder, so a Desktop shortcut that was already there would be removed.
+        self.claim(self.desktop / NAME)
+        self.claim_link()
+        # Registered before anything starts, so it runs even when the start or the wait fails.
+        self.addCleanup(self.stop_started)
+        code, output = self.run_real("")
+        self.assertEqual(code, 0, output)
+        default, protocol, kind, command = local.read_link(LINK_KEY)
+        self.assertEqual(default, "URL:Live Resource Monitor")
+        self.assertEqual((protocol, kind), ("", winreg.REG_SZ))
+        self.assertTrue(command.endswith('monitor.cmd" --no-browser"'), command)
+        self.assertNotIn("%1", command)
+        self.assertIn(" /d /v:off /c ", command)
+        self.assertIn(os.path.normcase(MONITOR_CMD), os.path.normcase(command), command)
+        # Started the way a browser hands the link to Windows. The link itself passes --no-browser.
+        self.before = monitor_processes()
+        ps_run("Start-Process 'live-resource-monitor:start'", {})
+
+        def answered_now():
+            self.record()
+            return answers_200()
+
+        answered = wait_until(answered_now, 60)
+        self.record()
+        self.assertTrue(answered, f"no 200 from {URL} within 60 s")
+        self.assertTrue(self.started, "the start link started no monitor process")
+        status, answer = post_stop()
+        self.assertEqual((status, answer), (202, b'{"ok":true}'))
+        self.assertTrue(wait_until(lambda: not port_open(), 30), f"{URL} still accepts connections after the stop")
+        self.assertTrue(wait_until(lambda: not alive(self.started), 30), "a started monitor process is still running")
+        code, output = self.run_real("/remove")
+        self.assertEqual(code, 0, output)
+        self.assertIn(local.LINK_REMOVED, [line.strip() for line in output.splitlines()])
+        self.assertFalse(local.key_exists(LINK_KEY), output)
+        self.assertFalse(lnk.exists(), output)

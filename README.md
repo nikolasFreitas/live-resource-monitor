@@ -32,7 +32,7 @@ Without the launcher, from the project folder:
 
     python -m live_resource_monitor
 
-The monitor prints its address (http://127.0.0.1:8765 by default) and opens your browser. Press Ctrl+C to stop it.
+The monitor prints its address (http://127.0.0.1:8765 by default) and opens your browser. To stop it, press **Stop monitor** on the page, or press Ctrl+C in its console window.
 
 - `--port PORT`: port to listen on (default 8765).
 - `--interval-ms N`: sample interval from 250 to 1000 ms (default 500).
@@ -44,14 +44,19 @@ The monitor prints its address (http://127.0.0.1:8765 by default) and opens your
 
 ### Install a shortcut
 
-Run `install.cmd` once in the project folder to add a Start menu shortcut for the monitor. `install.cmd /desktop`
-also adds one on the Desktop, and `install.cmd /remove` removes them. The shortcuts start `monitor.cmd` in this
-folder, so keep the folder where it is. The installer needs Python 3.11 or newer. It needs no administrator rights
-and installs nothing else. `install.cmd /?` shows the options. The shortcut opens a console window that shows the
-monitor. As with `monitor.cmd`, the monitor opens your browser. Closing that window stops the monitor. If the
-folder path has a character that Windows cannot store in a shortcut, the installer exits with code 1 and writes
-nothing: move the folder and run the installer again. If one shortcut cannot be written or removed after another
-one was, the installer names the one that failed, lists those it already made or removed, and exits with code 1.
+Run `install.cmd` once in the project folder to add a Start menu shortcut for the monitor. `install.cmd /desktop` also
+adds one on the Desktop, and `install.cmd /remove` removes them. The shortcuts start `monitor.cmd` in this folder, so
+keep the folder where it is. The installer needs Python 3.11 or newer. It needs no administrator rights. Besides the
+shortcuts, it registers the link type behind the page's Start it again link. `install.cmd /remove` removes the link only
+when it starts this folder's `monitor.cmd`. `install.cmd /?` shows the options. `/dir FOLDER` changes only where the
+shortcuts go and never the link type, with or without `/remove`. Only the monitor's own page can stop it from a browser;
+programs on this PC can stop it too. Any web page can try to open the Start it again link, and your browser asks before
+it starts the monitor. That link always starts the monitor on port 8765 with the default settings; run `monitor.cmd`
+yourself to pass other options. The shortcut opens a console window that shows the monitor. As with `monitor.cmd`, the
+monitor opens your browser. Closing that window stops
+the monitor. If the folder path has a character that Windows cannot store in a shortcut, the installer exits with code 1
+and writes nothing: move the folder and run the installer again. If one shortcut cannot be written or removed after
+another one was, the installer names the one that failed, lists those it already made or removed, and exits with code 1.
 
 ## Docker: demo and tests only
 
