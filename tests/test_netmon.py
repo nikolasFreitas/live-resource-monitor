@@ -1,6 +1,6 @@
 """Tests for live_resource_monitor/netmon.py. Run from the project root:
 
-    python -m unittest discover -s tests -v
+    python -m pytest tests -v
 
 The live tests use this PC's real route. They send ICMP echo only to the default gateway,
 1.1.1.1, 8.8.8.8 and 192.0.2.1 (a test-net address that is expected to read 100 % loss), and to
@@ -18,7 +18,7 @@ if sys.platform != "win32":
     # netmon.py calls ctypes.WinDLL when it is imported, so nothing in this file can run off Windows.
     raise unittest.SkipTest("needs Windows: netmon.py loads the Windows network DLLs (iphlpapi, wlanapi) on import")
 
-from live_resource_monitor import netmon  # noqa: E402
+from live_resource_monitor import netmon  # noqa: E402 - the Windows check above must run first (netmon loads DLLs)
 
 SAMPLE_KEYS = {
     "targets",

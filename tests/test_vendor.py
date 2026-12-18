@@ -2,7 +2,7 @@
 
 Run from the project root:
 
-    python -m unittest discover -s tests -p "test_vendor.py" -v
+    python -m pytest tests/test_vendor.py -v
 
 Portable: only reads three files under live_resource_monitor/static/vendor/gridstack/.
 """

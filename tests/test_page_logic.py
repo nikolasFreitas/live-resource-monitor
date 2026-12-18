@@ -5,7 +5,7 @@ tests/page_logic.test.js runs the regions of live_resource_monitor/static/index.
 that file and needs node: without node it is skipped. PageLogicMarkerTest checks the markers of the limits region in
 the page and needs nothing. Run from the project root:
 
-    python -m unittest discover -s tests -p "test_page_logic.py" -v
+    python -m pytest tests/test_page_logic.py -v
 """
 
 import pathlib

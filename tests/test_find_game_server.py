@@ -22,7 +22,7 @@ TOOLS_DIR = os.path.join(os.path.dirname(HERE), "tools")
 SCRIPT = os.path.join(TOOLS_DIR, "find_game_server.py")
 sys.path.insert(0, TOOLS_DIR)
 
-import find_game_server as fgs  # noqa: E402
+import find_game_server as fgs  # noqa: E402 - needs the sys.path.insert above (tools/ is not a package)
 
 LOCAL = "192.168.1.10"
 REMOTE = "203.0.113.7"

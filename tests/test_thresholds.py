@@ -2,7 +2,7 @@
 
 Run from the project root (only these):
 
-    python -m unittest discover -s tests -p "test_thresholds.py" -v
+    python -m pytest tests/test_thresholds.py -v
 
 Pure code and temporary folders only. Nothing pings, nothing is written to the project folder.
 """
