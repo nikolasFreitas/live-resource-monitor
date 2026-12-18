@@ -2,7 +2,7 @@
 
 Run from the project root (only these; the other test files send real pings):
 
-    python -m unittest discover -s tests -p "test_server.py" -v
+    python -m pytest tests/test_server.py -v
 
 Real sockets on 127.0.0.1 with port 0, and fake collectors. Nothing pings the network.
 """
@@ -30,7 +30,7 @@ from live_resource_monitor.server import MonitorServer, accept_key, encode_frame
 from live_resource_monitor.thresholds import METRICS, default_config, load_config
 
 HOST = "127.0.0.1"
-KEY = "dGhlIHNhbXBsZSBub25jZQ=="  # base64 of 16 bytes
+KEY = base64.b64encode(bytes(range(16))).decode("ascii")  # base64 of 16 bytes
 TIMEOUT = 5.0
 OP_TEXT, OP_BINARY, OP_CLOSE, OP_PING, OP_PONG = 0x1, 0x2, 0x8, 0x9, 0xA
 

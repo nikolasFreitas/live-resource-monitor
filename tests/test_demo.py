@@ -2,7 +2,7 @@
 real threshold engine), the no-I/O and portable-import checks, the --bind rules, the hello flag, the saved limits,
 SIGTERM, the HTTP endpoints and the page contract.
 
-Run from the project root: python -m unittest discover -s tests
+Run from the project root: python -m pytest tests
 The real-collector comparisons run on Windows; elsewhere the fixed shapes below are the check.
 """
 

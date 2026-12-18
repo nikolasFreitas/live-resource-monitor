@@ -1,6 +1,6 @@
 """Tests for live_resource_monitor/store.py and live_resource_monitor/diagnosis.py. Run from the project root:
 
-    python -m unittest discover -s tests -v
+    python -m pytest tests -v
 
 Pure fakes only: a settable clock for the store, and hand-built samples for diagnosis.
 """

@@ -12,12 +12,14 @@ addopts = "--strict-markers --strict-config"
 files = ["live_resource_monitor", "tools", "devtools"]
 check_untyped_defs = true
 platform = "win32"
+warn_unreachable = true
 
+# Modules not yet typed: mypy ignores their errors. Each entry gives its reason.
 [[tool.mypy.overrides]]
 module = [
-    "live_resource_monitor.cpu",
-    "live_resource_monitor.gpu",
-    "live_resource_monitor.netmon",
-    "find_game_server",
+    "live_resource_monitor.cpu",  # attributes start as None and later hold numbers
+    "live_resource_monitor.gpu",  # an attribute starts as None and later holds a number
+    "live_resource_monitor.netmon",  # attributes change between None and numbers or objects; two empty containers need an annotation
+    "find_game_server",  # an empty dict needs an annotation
 ]
 ignore_errors = true

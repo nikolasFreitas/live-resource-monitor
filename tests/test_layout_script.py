@@ -5,7 +5,7 @@ vendored gridstack-all.js and a small DOM stub. It checks what the page reads fr
 block, also at minimum sizes) and what it stores (only layouts its own check accepts). It needs node: without node
 this test is skipped. Run from the project root:
 
-    python -m unittest discover -s tests -p "test_layout_script.py" -v
+    python -m pytest tests/test_layout_script.py -v
 """
 
 import html.parser

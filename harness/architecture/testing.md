@@ -21,6 +21,8 @@ nothing should be skipped. On a GitHub-hosted Windows runner `test_router_answer
 ```
 The pre-push stage runs ruff, mypy (hook `mypy`), the repository guard (hook `repo-guard-push`) and the unit suite
 (hook `unit-tests`). mypy is not part of the unit tests: it runs at pre-push, and CI's checks job runs it too.
+A `# noqa` names its rule code and gives its reason on the same line: `# noqa: E402 - <reason>`.
+Each module in `[[tool.mypy.overrides]]` in `pyproject.toml` has a comment that gives the reason mypy skips it.
 
 | Module | Covers | What it touches for real | Off Windows |
 |---|---|---|---|
