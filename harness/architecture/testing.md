@@ -108,8 +108,8 @@ The demo cannot prove anything about real collectors, and it hardly exercises `n
 ([limits of the demo](overview.md#demo-mode)).
 
 ## Browser checklist
-Use a visible tab. A hidden or background pane slows animation frames and delays events, which looks like a bug
-or a slow page.
+Run it with agent-browser ([how](assistant-setup.md#manual-browser-checks)), in a visible window. A hidden or
+background pane slows animation frames and delays events, which looks like a bug or a slow page.
 
 | Check | Passes when |
 |---|---|
