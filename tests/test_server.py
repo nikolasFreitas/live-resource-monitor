@@ -350,6 +350,162 @@ class HttpRoutesTest(ServerTestBase):
             await other.start()
 
 
+# ------------------------------------------------------------------ POST /stop
+
+
+class StopRouteTest(ServerTestBase):
+    """POST /stop: only from the page of this monitor (its Origin), with no body, and only where stopping is wired
+    (never on 0.0.0.0)."""
+
+    async def test_post_with_the_page_origin_gives_202_and_calls_the_handler_once(self):
+        calls = []
+        server = await self.start_server(on_stop=lambda: calls.append("stop"))
+        port = server.port
+        for origin in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
+            with self.subTest(origin=origin):
+                before = len(calls)
+                data = await http_exchange(port, get(port, "/stop", method="POST", extra=[f"Origin: {origin}"]))
+                head = data.partition(b"\r\n\r\n")[0]
+                self.assertTrue(head.startswith(b"HTTP/1.1 202 Accepted"), head[:60])
+                self.assertIn(b"Content-Type: application/json; charset=utf-8", head)
+                for line in (b"Cache-Control: no-store", b"X-Content-Type-Options: nosniff", b"Connection: close"):
+                    self.assertIn(line, head)
+                self.assertEqual(body_of(data), b'{"ok":true}')
+                self.assertEqual(len(calls), before + 1)
+
+    async def test_content_length_zero_is_an_empty_body_and_still_stops(self):
+        calls = []
+        server = await self.start_server(on_stop=lambda: calls.append("stop"))
+        port = server.port
+        data = await http_exchange(port, get(port, "/stop", method="POST",
+                                             extra=[f"Origin: http://127.0.0.1:{port}", "Content-Length: 0"]))
+        self.assertTrue(data.startswith(b"HTTP/1.1 202 Accepted"), data[:40])
+        self.assertEqual(calls, ["stop"])
+
+    async def test_a_missing_or_other_origin_gets_403_and_no_stop(self):
+        calls = []
+        server = await self.start_server(on_stop=lambda: calls.append("stop"))
+        port = server.port
+        origins = (None, "", "http://example.com", f"http://127.0.0.1:{port + 1}", f"http://localhost:{port + 1}",
+                   f"https://127.0.0.1:{port}", "null", f"http://127.0.0.1.evil.example:{port}", "http://127.0.0.1")
+        for origin in origins:
+            with self.subTest(origin=origin):
+                extra = [] if origin is None else [f"Origin: {origin}"]
+                data = await http_exchange(port, get(port, "/stop", method="POST", extra=extra))
+                self.assertTrue(data.startswith(b"HTTP/1.1 403"), data[:40])
+        self.assertEqual(calls, [])
+
+    async def test_a_wrong_host_is_refused_first_even_for_a_get_or_a_good_origin(self):
+        calls = []
+        server = await self.start_server(on_stop=lambda: calls.append("stop"))
+        port = server.port
+        origin = f"Origin: http://127.0.0.1:{port}"
+        cases = {
+            "wrong host, right origin": get(port, "/stop", host="evil.example", method="POST", extra=[origin]),
+            "wrong host, GET": get(port, "/stop", host="evil.example", method="GET"),
+            "wrong host, no origin": get(port, "/stop", host="evil.example", method="POST"),
+            "host with another port": get(port, "/stop", host=f"127.0.0.1:{port + 1}", method="POST", extra=[origin]),
+            "host without port": get(port, "/stop", host="127.0.0.1", method="POST", extra=[origin]),
+        }
+        for name, raw in cases.items():
+            with self.subTest(case=name):
+                data = await http_exchange(port, raw)
+                self.assertTrue(data.startswith(b"HTTP/1.1 403"), data[:40])
+        self.assertEqual(calls, [])
+
+    async def test_get_and_other_methods_on_stop_are_405_and_name_post(self):
+        calls = []
+        server = await self.start_server(on_stop=lambda: calls.append("stop"))
+        port = server.port
+        for method in ("GET", "PUT", "DELETE", "HEAD"):
+            with self.subTest(method=method):
+                data = await http_exchange(port, get(port, "/stop", method=method,
+                                                     extra=[f"Origin: http://127.0.0.1:{port}"]))
+                self.assertTrue(data.startswith(b"HTTP/1.1 405"), data[:40])
+                self.assertIn(b"Allow: POST", data)
+                self.assertNotIn(b"Allow: GET", data)
+        self.assertEqual(calls, [])
+
+    async def test_the_other_paths_still_allow_only_get(self):
+        calls = []
+        server = await self.start_server(on_stop=lambda: calls.append("stop"))
+        port = server.port
+        for path in ("/", "/healthz", "/ws", "/stop/", "/vendor/gridstack/gridstack.min.css"):
+            with self.subTest(path=path):
+                data = await http_exchange(port, get(port, path, method="POST",
+                                                     extra=[f"Origin: http://127.0.0.1:{port}"]))
+                self.assertTrue(data.startswith(b"HTTP/1.1 405"), data[:40])
+                self.assertIn(b"Allow: GET", data)
+                self.assertNotIn(b"Allow: POST", data)
+        self.assertEqual(calls, [])
+
+    async def test_a_body_is_refused_with_400_and_never_stops(self):
+        calls = []
+        server = await self.start_server(on_stop=lambda: calls.append("stop"))
+        port = server.port
+        origin = f"Origin: http://127.0.0.1:{port}"
+        cases = {
+            "Content-Length 5 with its body": get(port, "/stop", method="POST", extra=[origin, "Content-Length: 5"])
+                                              + b"hello",
+            "Content-Length 5 and no body": get(port, "/stop", method="POST", extra=[origin, "Content-Length: 5"]),
+            "Content-Length 0 with bytes after it": get(port, "/stop", method="POST",
+                                                       extra=[origin, "Content-Length: 0"]) + b"x",
+            "bytes after a head with no length": get(port, "/stop", method="POST", extra=[origin]) + b"hello",
+            "Transfer-Encoding chunked with a body": get(port, "/stop", method="POST",
+                                                         extra=[origin, "Transfer-Encoding: chunked"]) + b"0\r\n\r\n",
+            "Transfer-Encoding and no body": get(port, "/stop", method="POST",
+                                                 extra=[origin, "Transfer-Encoding: chunked"]),
+        }
+        for name, raw in cases.items():
+            with self.subTest(case=name):
+                data = await http_exchange(port, raw)
+                self.assertTrue(data.startswith(b"HTTP/1.1 400"), data[:40])
+        self.assertEqual(calls, [])
+
+    async def test_a_server_on_all_interfaces_never_stops_even_with_a_handler(self):
+        calls = []
+        server = MonitorServer(
+            static_dir=self.static_dir,
+            hello=lambda: {"type": "hello", "interval_ms": 500},
+            history=lambda: [],
+            on_message=lambda message: None,
+            health=lambda: {"ok": True, "clients": 0},
+            port=0,
+            bind="0.0.0.0",
+            on_stop=lambda: calls.append("stop"),
+        )
+        self.assertIsNone(server._on_stop)  # the guard in __init__ drops the handler
+        # the guard acts in __init__, so bind can go back to loopback here: the test then opens no port to the network
+        server._bind = HOST
+        await server.start()
+        self.addAsyncCleanup(server.stop)
+        port = server.port
+        data = await http_exchange(port, get(port, "/stop", method="POST", extra=[f"Origin: http://127.0.0.1:{port}"]))
+        self.assertTrue(data.startswith(b"HTTP/1.1 403"), data[:40])
+        self.assertEqual(calls, [])
+
+    async def test_without_a_handler_a_good_request_is_403(self):
+        server = await self.start_server()  # no on_stop: stopping is not wired up
+        port = server.port
+        data = await http_exchange(port, get(port, "/stop", method="POST", extra=[f"Origin: http://127.0.0.1:{port}"]))
+        self.assertTrue(data.startswith(b"HTTP/1.1 403"), data[:40])
+        self.assertNotIn(b"Allow:", data)
+
+    async def test_a_failing_handler_is_logged_and_the_answer_is_still_202(self):
+        def boom():
+            raise RuntimeError("stop failed")
+
+        server = await self.start_server(on_stop=boom)
+        port = server.port
+        with self.assertLogs("live_resource_monitor.server", level="ERROR") as logs:
+            data = await http_exchange(port, get(port, "/stop", method="POST",
+                                                 extra=[f"Origin: http://127.0.0.1:{port}"]))
+        self.assertTrue(data.startswith(b"HTTP/1.1 202 Accepted"), data[:40])
+        self.assertEqual(len(logs.records), 1)
+        healthz = await http_exchange(port, get(port, "/healthz"))
+        self.assertTrue(healthz.startswith(b"HTTP/1.1 200 OK"), healthz[:40])
+
+
 # ------------------------------------------------------------------ vendored library files
 
 VENDOR_STATIC = os.path.join(os.path.dirname(srv.__file__), "static")
@@ -1046,6 +1202,54 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         self.assertLess(time.monotonic() - started, 3.0)
         self.assertFalse(gpu.closed)
         release.set()
+
+
+class StopFromPageAppTest(unittest.IsolatedAsyncioTestCase):
+    """hello says whether the page may offer Stop; a demo on 0.0.0.0 can never be stopped from the page."""
+
+    async def start_app(self, **kwargs) -> MonitorApp:
+        app = MonitorApp(port=0, cpu=FakeCpu(), gpu=FakeGpu(), net=FakeNet(), **kwargs)
+        await app.start()
+        self.addAsyncCleanup(app.stop)
+        return app
+
+    async def hello_of(self, app) -> dict:
+        status, ws = await connect_ws(app.port)
+        self.assertEqual(status, 101)
+        hello = await ws.next_json("hello")
+        ws.close()
+        return hello
+
+    async def test_hello_can_stop_on_loopback_with_a_handler_and_post_stop_calls_it(self):
+        calls = []
+        app = await self.start_app(stop_handler=lambda: calls.append("stop"))
+        hello = await self.hello_of(app)
+        self.assertEqual(list(hello)[1:4], ["demo", "can_stop", "interval_ms"])
+        self.assertIs(hello["demo"], False)
+        self.assertIs(hello["can_stop"], True)
+        port = app.port
+        data = await http_exchange(port, get(port, "/stop", method="POST", extra=[f"Origin: http://127.0.0.1:{port}"]))
+        self.assertTrue(data.startswith(b"HTTP/1.1 202 Accepted"), data[:40])
+        self.assertEqual(calls, ["stop"])
+
+    async def test_hello_cannot_stop_without_a_handler_and_post_stop_is_403(self):
+        app = await self.start_app()
+        hello = await self.hello_of(app)
+        self.assertIs(hello["can_stop"], False)
+        port = app.port
+        data = await http_exchange(port, get(port, "/stop", method="POST", extra=[f"Origin: http://127.0.0.1:{port}"]))
+        self.assertTrue(data.startswith(b"HTTP/1.1 403"), data[:40])
+
+    async def test_a_demo_on_all_interfaces_cannot_be_stopped_from_the_page(self):
+        calls = []
+        app = await self.start_app(demo=True, bind="0.0.0.0", stop_handler=lambda: calls.append("stop"))
+        hello = await self.hello_of(app)
+        self.assertIs(hello["demo"], True)
+        self.assertIs(hello["can_stop"], False)
+        port = app.port
+        data = await http_exchange(port, get(port, "/stop", method="POST", extra=[f"Origin: http://127.0.0.1:{port}"]))
+        self.assertTrue(data.startswith(b"HTTP/1.1 403"), data[:40])
+        self.assertEqual(calls, [])
 
 
 class HelperTest(unittest.TestCase):

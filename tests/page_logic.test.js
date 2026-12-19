@@ -374,6 +374,70 @@ describe('state', () => {
   });
 });
 
+describe('stop: closed socket and status', () => {
+  it('stoppedAfterClose: code 1001 is a stop, 1006 and 1000 are not', () => {
+    const ctx = loadChartRegions({ t: 0 });
+    assert.strictEqual(ctx.stoppedAfterClose(false, 1001, false), true);
+    assert.strictEqual(ctx.stoppedAfterClose(false, 1006, false), false);
+    assert.strictEqual(ctx.stoppedAfterClose(false, 1000, false), false);
+  });
+
+  it('stoppedAfterClose: asked for a stop is a stop, also with 1006', () => {
+    const ctx = loadChartRegions({ t: 0 });
+    assert.strictEqual(ctx.stoppedAfterClose(false, 1006, true), true);
+  });
+
+  it('stoppedAfterClose: an undefined code without a request is not a stop', () => {
+    const ctx = loadChartRegions({ t: 0 });
+    assert.strictEqual(ctx.stoppedAfterClose(false, undefined, false), false);
+    assert.strictEqual(ctx.stoppedAfterClose(undefined, undefined, false), false);
+  });
+
+  it('stoppedAfterClose: a stop stays through a later 1006 close (a failed retry)', () => {
+    const ctx = loadChartRegions({ t: 0 });
+    let stopped = ctx.stoppedAfterClose(false, 1001, false);
+    assert.strictEqual(stopped, true);
+    stopped = ctx.stoppedAfterClose(stopped, 1006, false);
+    assert.strictEqual(stopped, true);
+  });
+
+  it('stoppedAfterClose: a 1006 close without a request and without a stop before is not a stop', () => {
+    const ctx = loadChartRegions({ t: 0 });
+    assert.strictEqual(ctx.stoppedAfterClose(false, 1006, false), false);
+  });
+
+  it('currentStatus is Stopped when not connected and stopped', () => {
+    const ctx = loadChartRegions({ t: 5000 });
+    ctx.S.connected = false;
+    ctx.S.stopped = true;
+    assert.strictEqual(ctx.currentStatus(), 'Stopped');
+  });
+
+  it('currentStatus is Reconnecting when not connected and not stopped', () => {
+    const ctx = loadChartRegions({ t: 5000 });
+    ctx.S.connected = false;
+    ctx.S.stopped = false;
+    assert.strictEqual(ctx.currentStatus(), 'Reconnecting');
+  });
+
+  it('currentStatus is Stalled and Live as before when connected, whatever stopped says', () => {
+    const clock = { t: 3001 };
+    const ctx = loadChartRegions(clock);
+    ctx.S.connected = true;
+    ctx.S.stopped = true;
+    ctx.S.lastSampleAt = 0;
+    assert.strictEqual(ctx.currentStatus(), 'Stalled');
+    clock.t = 3000;
+    assert.strictEqual(ctx.currentStatus(), 'Live');
+  });
+
+  it('stopFailureAction: a failed stop with the socket open shows the error, with it closed the dialog closes', () => {
+    const ctx = loadChartRegions({ t: 0 });
+    assert.strictEqual(ctx.stopFailureAction(true), 'error');
+    assert.strictEqual(ctx.stopFailureAction(false), 'close');
+  });
+});
+
 describe('bucketing', () => {
   it('bucketMax keeps the largest value of each bucket and skips nulls', () => {
     const ctx = loadChartRegions({ t: 0 });

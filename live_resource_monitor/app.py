@@ -139,6 +139,7 @@ class MonitorApp:
     """Samples every interval, keeps the history, broadcasts to the page and applies page settings.
 
     demo=True uses the made-up collectors. bind is HOST unless demo is set: 0.0.0.0 is for the demo in a container.
+    stop_handler, () -> None, is called when the page asks the monitor to stop. It is used only on HOST (can_stop).
     """
 
     def __init__(
@@ -153,6 +154,7 @@ class MonitorApp:
         config_path=None,
         demo=False,
         bind=HOST,
+        stop_handler=None,
     ) -> None:
         if bind not in LISTEN_ADDRESSES:
             raise ValueError(f"bind must be one of {', '.join(LISTEN_ADDRESSES)}")
@@ -160,6 +162,8 @@ class MonitorApp:
             raise ValueError(f"binding to {bind} is only allowed with demo")
         self.demo = bool(demo)
         self._bind = bind
+        self._stop_handler = stop_handler
+        self._can_stop = stop_handler is not None and bind == HOST  # a container's 0.0.0.0 demo cannot be stopped
         self.port = int(port)  # becomes the actual port after start()
         self.interval_ms = _check_interval(interval_ms)
         self._interval_s = self.interval_ms / 1000.0
@@ -226,6 +230,7 @@ class MonitorApp:
             port=self.port,
             extra=self._connect_extra,
             bind=self._bind,
+            on_stop=self._stop_handler if self._can_stop else None,
         )
         try:
             self.net.start()
@@ -528,6 +533,7 @@ class MonitorApp:
         return _finite({
             "type": "hello",
             "demo": self.demo,
+            "can_stop": self._can_stop,
             "interval_ms": self.interval_ms,
             "ttl_s": self._ttl_s,
             "cpu": self.cpu.info(),
@@ -694,8 +700,16 @@ async def _serve(args: argparse.Namespace, stop: asyncio.Event) -> int:
         print("Real monitoring needs Windows. Use --demo to see the dashboard with made-up data.",
               file=sys.stderr, flush=True)
         return 1
+    stopped_from_page = False
+
+    def stop_from_page() -> None:
+        nonlocal stopped_from_page
+        stopped_from_page = True
+        stop.set()
+
     app = MonitorApp(port=args.port, interval_ms=args.interval_ms, game_server=args.game_server,
-                     config_path=_config_path_for(args), demo=args.demo, bind=args.bind)
+                     config_path=_config_path_for(args), demo=args.demo, bind=args.bind,
+                     stop_handler=stop_from_page)
     try:
         await app.start()
     except OSError as exc:
@@ -711,7 +725,9 @@ async def _serve(args: argparse.Namespace, stop: asyncio.Event) -> int:
                 webbrowser.open(url)
             except Exception:
                 log.warning("could not open the browser; open %s yourself", url)
-        await stop.wait()  # Ctrl+C cancels this task; SIGTERM sets stop
+        await stop.wait()  # Ctrl+C cancels this task; SIGTERM or the page's POST /stop sets stop
+        if stopped_from_page:
+            print("Stopped from the page.", flush=True)
     finally:
         await app.stop()
     return 0

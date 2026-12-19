@@ -17,7 +17,7 @@ flowchart LR
   APP --> SERVER["server.py: MonitorServer"]
   VENDOR["static/vendor/gridstack: bundled layout library"] --> SERVER
   SERVER -- "HTTP page, library files and WebSocket stream" --> PAGE["static/index.html (browser)"]
-  PAGE -- "settings messages" --> SERVER
+  PAGE -- "settings messages and POST /stop" --> SERVER
   FINDER["tools/find_game_server.py (separate, admin)"] -. "user types the IP into the page" .-> PAGE
 ```
 
@@ -25,7 +25,7 @@ flowchart LR
 - Every collector, real or demo, has `info()` (static facts), `sample()` (one reading) and `close()`. The network
   ones also have `start()` and `set_game_server()`.
 - `MonitorApp` owns everything else: schedule, history, limit engine, lag check and the page's messages. It gives
-  `MonitorServer` callbacks (`hello`, `history`, `on_message`, `health`, `extra`).
+  `MonitorServer` callbacks (`hello`, `history`, `on_message`, `health`, `extra`, `on_stop`).
 - `MonitorServer` knows HTTP and WebSocket, not monitoring. History is a list of JSON strings to it.
 - The page's own code is one file. It keeps its own copy of the hour and draws it. It loads the bundled
   [layout library](dashboard.md#layout-editing) from the same server; without it the dashboard still works.
@@ -52,6 +52,9 @@ network collector, the server and the sample loop, prints one line and opens the
 `Live Resource Monitor: <url>  (Ctrl+C to stop)`; in demo mode the name is followed by `(DEMO DATA)`. The URL
 always says `127.0.0.1`. A port that cannot be opened gives one message and exit code 1.
 
+`main()` gives `MonitorApp` a `stop_handler` for the page's stop, and `MonitorApp` passes it to the server only on
+`127.0.0.1`. A stop from the page prints `Stopped from the page.` and exits with code 0.
+
 Tests pass fake collectors to `MonitorApp(cpu=..., gpu=..., net=...)`. With `config_path=None` the app uses the
 defaults and writes nothing.
 
@@ -72,7 +75,8 @@ Versions 3.11 to 3.14 have not been checked.
 - GPU: a tick uses a finished read at once. Otherwise it starts a read if none is running, waits up to 30 ms,
   then falls back to the last good reading if it is at most 2 s old, else `null`. A failed read gives `null`.
 - Ending: Ctrl+C cancels the run. Where the loop accepts signal handlers (not on Windows), `SIGTERM`, which
-  `docker stop` sends, ends it the same way (`_stop_on_sigterm`).
+  `docker stop` sends, ends it the same way (`_stop_on_sigterm`). The page's `POST /stop` sets the same stop event,
+  also on Windows ([security checks](protocol.md#security-checks-in-order)).
 - `MonitorApp.stop`: cancel sampling and replay; give a running GPU read 1 s; close clients with code 1001; close
   the network and CPU collectors. A busy GPU collector is left open. A driver call that never returned would
   probably delay process exit; this was never tried with a real hung driver.

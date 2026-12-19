@@ -30,8 +30,8 @@ Each requirement has one row. A row states the rule itself, or it is a pointer t
 | C1 | Standard library only, nothing from the internet | decided | constraints.md C1; D26 | HttpRoutesTest.test_page_is_served_with_security_headers; planned: tests/test_policy.py |
 | C2 | No admin rights, never elevate | built | constraints.md C2 | ScriptRunTests.test_not_elevated_exits_3_with_instructions |
 | C3 | Never touch the game process | built | constraints.md C3 | ScriptRunTests.test_help_states_the_rules; review (note: help text only) |
-| C4 | Pointer: constraints.md C4 | built | constraints.md C4 | BindRuleTest; DemoProcessTest.test_all_interfaces_without_demo_exits_with_code_2 |
-| C5 | Check every request | built | constraints.md C5 | HttpRoutesTest; HandshakeTest; VendorRoutesTest (note: until the library routes are removed) |
+| C4 | Pointer: constraints.md C4 | built | constraints.md C4 | BindRuleTest; DemoProcessTest.test_all_interfaces_without_demo_exits_with_code_2; StopFromPageAppTest.test_a_demo_on_all_interfaces_cannot_be_stopped_from_the_page |
+| C5 | Check every request | built | constraints.md C5 | HttpRoutesTest; HandshakeTest; VendorRoutesTest (note: until the library routes are removed); StopRouteTest |
 | C6 | Send only what monitoring needs | built | constraints.md C6 | CollectorStateTests.test_targets_exist_before_any_ping; DemoNoIoTest |
 | C7 | Collect no Wi-Fi identity or hardware address | built | constraints.md C7 | LiveNetmonTests.test_adapter_counters_have_documented_keys |
 | C8 | Unknown is null, never a guess | built | constraints.md C8 | MetricValuesTest; AppTest.test_a_failing_gpu_read_is_null_not_an_older_reading |
@@ -76,6 +76,7 @@ Each requirement has one row. A row states the rule itself, or it is a pointer t
 | Id | Statement or pointer | Status | Source | Verified by |
 |---|---|---|---|---|
 | RQ-PROTO-01 | Message types and their order on connect and in live traffic | built | protocol.md, "Connection order" and "Server to client" | SessionTest; HelloAndPageTest |
+| RQ-PROTO-02 | The monitor's own page can stop it with the same clean stop as Ctrl+C; never while it listens on all interfaces | built | D35; protocol.md, "HTTP routes" | StopRouteTest; StopFromPageAppTest; StopControlsTest; DemoProcessTest.test_stop_from_the_page_ends_the_process_cleanly; DemoProcessTest.test_refused_stop_requests_leave_the_monitor_running; RealInstallerTest.test_e5_the_start_link_starts_the_monitor (GitHub-hosted runner); by hand (testing.md, Browser checklist) |
 
 ## Limits
 | Id | Statement or pointer | Status | Source | Verified by |

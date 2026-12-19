@@ -1,19 +1,22 @@
 """Tests for demo mode and the portable core: the made-up collectors (shape, determinism, the scenario through the
 real threshold engine), the no-I/O and portable-import checks, the --bind rules, the hello flag, the saved limits,
-SIGTERM, the HTTP endpoints and the page contract.
+SIGTERM, the HTTP endpoints, the stop request from the page and its refusals, and the page contract.
 
 Run from the project root: python -m pytest tests
 The real-collector comparisons run on Windows; elsewhere the fixed shapes below are the check.
 """
 
 import asyncio
+import base64
 import contextlib
+import http.client
 import importlib
 import io
 import json
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -309,6 +312,57 @@ def _file_stamp(path: str):
 def _get_json(port: int, path: str) -> dict:
     with _NO_PROXY.open(f"http://127.0.0.1:{port}{path}", timeout=5) as response:
         return json.loads(response.read().decode("utf-8"))
+
+
+def _request(port: int, method: str, path: str, headers: dict, body: bytes | None = None) -> tuple:
+    """One request on its own connection to the demo's loopback address. Returns (status, headers, body)."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request(method, path, body=body, headers=headers)
+        response = conn.getresponse()
+        return response.status, response.headers, response.read()
+    finally:
+        conn.close()
+
+
+def _open_websocket(port: int):
+    """A WebSocket to the demo's /ws with the page's Origin, by a raw handshake. Returns (socket, file, status line)."""
+    sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+    stream = sock.makefile("rb")
+    key = base64.b64encode(os.urandom(16)).decode("ascii")
+    sock.sendall((f"GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\n"
+                  "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+                  f"Sec-WebSocket-Key: {key}\r\n\r\n").encode("ascii"))
+    status = stream.readline()
+    while stream.readline() not in (b"\r\n", b""):
+        pass  # the rest of the handshake's headers
+    return sock, stream, status
+
+
+def _read_bytes(stream, count: int) -> bytes:
+    data = stream.read(count)
+    if data is None or len(data) != count:
+        raise EOFError("the connection closed early")
+    return data
+
+
+def _read_frame(stream) -> tuple:
+    """Opcode and payload of the next server frame (server frames are not masked)."""
+    first, second = _read_bytes(stream, 2)
+    size = second & 0x7F
+    if size == 126:
+        size = int.from_bytes(_read_bytes(stream, 2), "big")
+    elif size == 127:
+        size = int.from_bytes(_read_bytes(stream, 8), "big")
+    return first & 0x0F, _read_bytes(stream, size)
+
+
+def _close_code(stream) -> int | None:
+    """Skip the other frames and return the code of the close frame (None when it carries none)."""
+    while True:
+        opcode, payload = _read_frame(stream)
+        if opcode == 0x8:
+            return int.from_bytes(payload[:2], "big") if len(payload) >= 2 else None
 
 
 class DemoShapeTest(unittest.TestCase):
@@ -773,6 +827,78 @@ class DemoProcessTest(unittest.TestCase):
                 proc.kill()
             proc.communicate()
         self.assertEqual(_file_stamp(DEFAULT_CONFIG_PATH), saved_limits)  # the saved limits were not touched
+
+    def test_stop_from_the_page_ends_the_process_cleanly(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "thresholds.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(default_config(), handle)
+            saved = _file_stamp(path)
+            proc, line = _start_demo("--config", path)
+            sock = stream = None
+            try:
+                port = _port_of(line)
+                self.assertGreater(port, 0, line)
+                sock, stream, status = _open_websocket(port)
+                self.assertIn(b" 101 ", status)
+                opcode, payload = _read_frame(stream)
+                self.assertEqual(opcode, 0x1)
+                self.assertIs(json.loads(payload)["can_stop"], True)  # the page is offered the Stop button
+                status, _, answer = _request(port, "POST", "/stop",
+                                             {"Origin": f"http://127.0.0.1:{port}", "Content-Length": "0"})
+                self.assertEqual((status, answer), (202, b'{"ok":true}'))
+                self.assertEqual(_close_code(stream), 1001)  # the open page is told the server is going away
+                self.assertEqual(proc.wait(timeout=10), 0)
+                self.assertIn("Stopped from the page.", proc.stdout.read())
+                # Once the process has gone nothing accepts on the port. Some systems refuse at once, others let
+                # the connect time out, so any OSError counts as closed.
+                with self.assertRaises(OSError):
+                    socket.create_connection(("127.0.0.1", port), timeout=2)
+            finally:
+                for handle in (stream, sock):
+                    if handle is not None:
+                        handle.close()
+                if proc.poll() is None:
+                    proc.kill()
+                proc.communicate()
+            self.assertEqual(_file_stamp(path), saved)  # the limits file was not rewritten
+
+    def test_refused_stop_requests_leave_the_monitor_running(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "thresholds.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(default_config(), handle)
+            saved = _file_stamp(path)
+            proc, line = _start_demo("--config", path)
+            try:
+                port = _port_of(line)
+                self.assertGreater(port, 0, line)
+                origin = f"http://127.0.0.1:{port}"
+                # label, method, headers, body, status, Allow header (None: not checked)
+                refused = [
+                    ("POST with no Origin", "POST", {"Content-Length": "0"}, None, 403, None),
+                    ("POST from a foreign Origin", "POST", {"Origin": "http://evil.example", "Content-Length": "0"},
+                     None, 403, None),
+                    ("POST with a body", "POST", {"Origin": origin}, b"x=1", 400, None),
+                    ("GET /stop", "GET", {"Origin": origin}, None, 405, "POST"),
+                ]
+                for label, method, headers, body, status, allow in refused:
+                    with self.subTest(label):
+                        got, got_headers, _ = _request(port, method, "/stop", headers, body)
+                        self.assertEqual(got, status)
+                        if allow is not None:
+                            self.assertEqual(got_headers.get("Allow"), allow)
+                        self.assertIsNone(proc.poll())  # the monitor is still running
+                        self.assertTrue(_get_json(port, "/healthz")["ok"])
+                got, _, answer = _request(port, "POST", "/stop", {"Origin": origin, "Content-Length": "0"})
+                self.assertEqual((got, answer), (202, b'{"ok":true}'))
+                self.assertEqual(proc.wait(timeout=10), 0)
+                self.assertIn("Stopped from the page.", proc.stdout.read())
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.communicate()
+            self.assertEqual(_file_stamp(path), saved)  # the limits file was not rewritten
 
     def test_all_interfaces_without_demo_exits_with_code_2(self):
         proc = subprocess.run([sys.executable, "-m", "live_resource_monitor", "--bind", "0.0.0.0", "--no-browser"],
